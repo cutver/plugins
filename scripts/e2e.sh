@@ -202,13 +202,13 @@ run_positive() {
     printf '%s\n' "$output" | sed 's/^/    | /'
   fi
 
-  expect_contains "$repo/CHANGELOG.md" "## Breaking Changes" "changelog has Breaking Changes section"
+  expect_contains "$repo/CHANGELOG.md" "### Breaking Changes" "changelog has Breaking Changes section"
   expect_contains "$repo/CHANGELOG.md" "* drop legacy config (" "changelog lists the breaking entry"
-  expect_contains "$repo/CHANGELOG.md" "## Features" "changelog has Features section"
+  expect_contains "$repo/CHANGELOG.md" "### Features" "changelog has Features section"
   expect_contains "$repo/CHANGELOG.md" "* add tree view (" "changelog lists the feature entry"
-  expect_contains "$repo/CHANGELOG.md" "## Bug Fixes" "changelog has Bug Fixes section"
+  expect_contains "$repo/CHANGELOG.md" "### Bug Fixes" "changelog has Bug Fixes section"
   expect_contains "$repo/CHANGELOG.md" "* repair tag prefix (" "changelog lists the fix entry"
-  expect_contains "$repo/CHANGELOG.md" "## Contributors" "changelog has Contributors section"
+  expect_contains "$repo/CHANGELOG.md" "### Contributors" "changelog has Contributors section"
   expect_contains "$repo/CHANGELOG.md" "* @E2E" "changelog credits the local author"
   expect_absent "$repo/CHANGELOG.md" "**Full Changelog**" "changelog omits Full Changelog (no remote)"
   expect_contains "$repo/CHANGELOG.md" "# Changelog" "changelog header survived"
