@@ -154,9 +154,6 @@ All notable changes.
 EOF
 
   cat > "$repo/cutver.toml" <<EOF
-[project]
-name = "e2e-demo"
-
 [[manifest]]
 path = "Cargo.toml"
 kind = "cargo-package"
