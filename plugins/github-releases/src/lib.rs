@@ -133,12 +133,17 @@ fn render_entry(commit: &PluginCommitEntry) -> String {
     entry
 }
 
-/// A `## <heading>` block, or `None` when the section has no entries.
+/// A `### <heading>` block, or `None` when the section has no entries.
+///
+/// The category level stays one below `##` on purpose: the host owns the
+/// entry's `## [<version>] - <date>` anchor and reads it back to find entries
+/// again, so a body starting at `##` would occupy that anchor's place and the
+/// entry would be written once and never found.
 fn render_block(heading: &str, lines: &[String]) -> Option<String> {
     if lines.is_empty() {
         return None;
     }
-    Some(format!("## {heading}\n\n{}", lines.join("\n")))
+    Some(format!("### {heading}\n\n{}", lines.join("\n")))
 }
 
 /// The `Contributors` shape shared by the all/new contributor sections.
@@ -295,12 +300,12 @@ mod tests {
         ));
 
         let headings = [
-            "## Features",
-            "## Bug Fixes",
-            "## Performance",
-            "## Refactoring",
-            "## Documentation",
-            "## Other Changes",
+            "### Features",
+            "### Bug Fixes",
+            "### Performance",
+            "### Refactoring",
+            "### Documentation",
+            "### Other Changes",
         ];
         let mut cursor = 0;
         for heading in headings {
@@ -319,11 +324,11 @@ mod tests {
             vec![commit("feat: a", Some("feat"), None, false)],
             vec![],
         ));
-        assert!(notes.contains("## Features"));
-        assert!(!notes.contains("## Breaking Changes"));
-        assert!(!notes.contains("## Bug Fixes"));
-        assert!(!notes.contains("## Other Changes"));
-        assert!(!notes.contains("## Contributors"));
+        assert!(notes.contains("### Features"));
+        assert!(!notes.contains("### Breaking Changes"));
+        assert!(!notes.contains("### Bug Fixes"));
+        assert!(!notes.contains("### Other Changes"));
+        assert!(!notes.contains("### Contributors"));
     }
 
     #[test]
@@ -337,9 +342,9 @@ mod tests {
             )],
             vec![],
         ));
-        assert!(notes.contains("## Breaking Changes"));
+        assert!(notes.contains("### Breaking Changes"));
         assert!(notes.contains("* feat!: drop legacy config (a1b2c3d)"));
-        assert!(!notes.contains("## Features"));
+        assert!(!notes.contains("### Features"));
     }
 
     #[test]
@@ -373,8 +378,8 @@ mod tests {
                 person("Carol", true),
             ],
         ));
-        assert!(notes.contains("## Contributors\n\n* @Alice\n* @Bob\n* @Carol"));
-        assert!(notes.contains("## New Contributors\n\n* @Bob\n* @Carol"));
+        assert!(notes.contains("### Contributors\n\n* @Alice\n* @Bob\n* @Carol"));
+        assert!(notes.contains("### New Contributors\n\n* @Bob\n* @Carol"));
     }
 
     #[test]

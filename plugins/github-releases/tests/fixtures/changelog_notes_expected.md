@@ -1,22 +1,22 @@
-## Breaking Changes
+### Breaking Changes
 
 * feat!: drop legacy config (c3d4e5f)
 
-## Features
+### Features
 
 * feat(cli): add tree view (a1b2c3d) in #42
 
-## Bug Fixes
+### Bug Fixes
 
 * fix: correct tag prefix (b2c3d4e) in #43
 
-## Contributors
+### Contributors
 
 * @Alice
 * @Bob
 * @Carol
 
-## New Contributors
+### New Contributors
 
 * @Bob
 * @Carol
