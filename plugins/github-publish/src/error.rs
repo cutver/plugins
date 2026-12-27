@@ -57,12 +57,6 @@ pub enum PluginError {
         message: String,
     },
 
-    /// Token can read the repository but lacks push/write permission.
-    #[error(
-        "token lacks push permission on `{repository}`: grant `contents: write` or use a token with write access"
-    )]
-    InsufficientPermissions { repository: String },
-
     /// An asset could not be read.
     #[error("failed to read asset at `{path}`: {reason}")]
     AssetRead { path: String, reason: String },

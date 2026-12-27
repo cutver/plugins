@@ -11,7 +11,7 @@ a GitHub Release.
 | Plugin | Capability | Status |
 | --- | --- | --- |
 | `github-releases` | `changelog.v1` | Available, v0.1.0 |
-| `github-publish` | `lifecycle.v1` | Available, v0.3.0 |
+| `github-publish` | `lifecycle.v1` | Available, v0.3.1 |
 
 The list grows as plugins ship. A plugin declares exactly the capabilities it
 implements, so Cutver can route work without hardcoding plugin names.
@@ -64,7 +64,7 @@ from the workspace `cutver.toml`, so that file has to be granted in `filesystem`
 ```toml
 [plugins.github-publish]
 runtime = "wasm"
-source = "https://github.com/cutver/plugins/releases/download/github-publish-v0.3.0/github-publish.wasm"
+source = "https://github.com/cutver/plugins/releases/download/github-publish-v0.3.1/github-publish.wasm"
 hash = "sha256:<digest>"
 capabilities = ["lifecycle.v1"]
 events = ["on_pre_bump", "on_post_release"]

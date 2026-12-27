@@ -186,7 +186,7 @@ dependencies = [
 
 [[package]]
 name = "github-publish"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cutver-pdk 0.2.0",
  "extism-pdk",

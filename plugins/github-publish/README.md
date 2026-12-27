@@ -6,7 +6,7 @@ Built on the sandboxed `wasm32-wasip1` runtime via Extism and `cutver-pdk`.
 ## Features
 
 - **Preflight Verification (`on_pre_bump`)**:
-  - Validates `GITHUB_TOKEN` presence and repository write permission (`permissions.push`, when returned by GitHub).
+  - Validates `GITHUB_TOKEN` presence and repository reachability (`GET /repos/{owner}/{repo}` returning HTTP `200`).
   - Checks if the release tag (`v{version}`) already exists on GitHub to prevent duplicate tags or failed releases after local mutations.
   - Refuses to run when the plugin configuration is unreadable, malformed or carries an unknown key (`src/config.rs`), so nothing is mutated on the strength of a typo.
 - **Protocol v1 Contract (`cutver-pdk` 0.2.0)**:
@@ -34,7 +34,7 @@ Add the plugin to `cutver.toml`:
 ```toml
 [plugins.github-publish]
 runtime = "wasm"
-source = "https://github.com/cutver/plugins/releases/download/github-publish-v0.3.0/github-publish.wasm"
+source = "https://github.com/cutver/plugins/releases/download/github-publish-v0.3.1/github-publish.wasm"
 hash = "sha256:<sha256_digest>"
 capabilities = ["lifecycle.v1"]
 events = ["on_pre_bump", "on_post_release"]

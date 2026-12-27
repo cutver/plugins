@@ -35,25 +35,6 @@ fn cleans_upload_url_template_suffix() {
 }
 
 #[test]
-fn validates_repository_permissions_fail_closed_on_read_only_tokens() {
-    let repo = Repository::parse("cutver/plugins").unwrap();
-
-    assert!(validate_repository_permissions(&repo, br#"{"permissions":{"push":true}}"#).is_ok());
-    assert!(
-        validate_repository_permissions(&repo, br#"{"permissions":{"admin":true,"push":false}}"#)
-            .is_ok()
-    );
-    assert!(validate_repository_permissions(&repo, br#"{"full_name":"cutver/plugins"}"#).is_ok());
-
-    let err = validate_repository_permissions(
-        &repo,
-        br#"{"permissions":{"admin":false,"maintain":false,"push":false}}"#,
-    )
-    .unwrap_err();
-    assert!(matches!(err, PluginError::InsufficientPermissions { .. }));
-}
-
-#[test]
 fn finds_matching_draft_release_in_list_payload() {
     let body = br#"[
         {"id": 1, "tag_name": "v0.1.0", "html_url": "https://example/1", "upload_url": "u1"},

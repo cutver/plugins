@@ -113,7 +113,10 @@ impl GitHubClient for ExtismGitHubClient {
         if status != 200 {
             return Err(api_error(status, url, &res.body()));
         }
-        crate::http_contract::validate_repository_permissions(repo, &res.body())
+        // GitHub App installation tokens with `contents: write` can report
+        // `permissions.push: false` on `GET /repos/{owner}/{repo}`, so HTTP 200
+        // validates token and repository reachability without false rejections.
+        Ok(())
     }
 
     fn tag_exists(&self, repo: &Repository, tag: &str) -> Result<bool, PluginError> {
