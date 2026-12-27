@@ -34,7 +34,7 @@ Add the plugin to `cutver.toml`:
 ```toml
 [plugins.github-publish]
 runtime = "wasm"
-source = "https://github.com/cutver/plugins/releases/download/github-publish-v0.2.1/github-publish.wasm"
+source = "https://github.com/cutver/plugins/releases/download/github-publish-v0.3.0/github-publish.wasm"
 hash = "sha256:<sha256_digest>"
 capabilities = ["lifecycle.v1"]
 events = ["on_pre_bump", "on_post_release"]
