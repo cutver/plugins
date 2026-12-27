@@ -61,6 +61,25 @@ pub enum PluginError {
     #[error("failed to read asset at `{path}`: {reason}")]
     AssetRead { path: String, reason: String },
 
+    /// An asset glob matched zero files.
+    #[error("asset pattern `{pattern}` matched no files")]
+    AssetGlobEmpty { pattern: String },
+
+    /// An asset glob pattern is invalid or escapes the workspace.
+    #[error("invalid asset pattern `{pattern}`: {reason}")]
+    AssetGlobInvalid {
+        pattern: String,
+        reason: &'static str,
+    },
+
+    /// Two distinct matched paths would upload under the same GitHub asset name.
+    #[error("duplicate release asset filename `{filename}` matched by both `{first}` and `{second}`")]
+    DuplicateAssetFilename {
+        filename: String,
+        first: String,
+        second: String,
+    },
+
     /// Error making HTTP request.
     #[error("HTTP request to `{url}` failed: {reason}")]
     Http { url: String, reason: String },

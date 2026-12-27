@@ -3,6 +3,7 @@
 //! Implements `lifecycle.v1` for `on_pre_bump` (fail-safe preflight verification)
 //! and `on_post_release` (release creation and asset upload engine).
 
+pub mod assets;
 pub mod checksum;
 pub mod client;
 pub mod config;
@@ -33,6 +34,31 @@ where
     C: client::GitHubClient + ?Sized,
     E: Fn(&str) -> Option<String>,
     R: Fn(&Path) -> Result<Vec<u8>, std::io::Error>,
+{
+    invoke_with_fs(
+        input,
+        token,
+        client,
+        env_lookup,
+        read_file,
+        assets::list_directory_entries,
+    )
+}
+
+/// Core invocation dispatcher with injectable file-read and directory-listing ports.
+pub fn invoke_with_fs<C, E, R, L>(
+    input: &str,
+    token: Option<&str>,
+    client: &C,
+    env_lookup: E,
+    read_file: R,
+    list_dir: L,
+) -> Result<String, PluginError>
+where
+    C: client::GitHubClient + ?Sized,
+    E: Fn(&str) -> Option<String>,
+    R: Fn(&Path) -> Result<Vec<u8>, std::io::Error>,
+    L: Fn(&Path) -> Result<Vec<assets::AssetEntry>, std::io::Error>,
 {
     let invocation: PluginInvocation =
         serde_json::from_str(input).map_err(PluginError::Envelope)?;
@@ -74,7 +100,7 @@ where
                 })?;
 
             let cfg = config::load_config(&payload.root_dir, &env_lookup, &read_file)?;
-            handle_post_release_and_format(&payload, &cfg, token, client, read_file)
+            handle_post_release_and_format(&payload, &cfg, token, client, read_file, list_dir)
         }
         other => Err(PluginError::UnsupportedOperation {
             operation: other.as_str().to_string(),
@@ -82,18 +108,22 @@ where
     }
 }
 
-fn handle_post_release_and_format<C, R>(
+fn handle_post_release_and_format<C, R, L>(
     payload: &PostReleasePayload,
     cfg: &types::PublishConfig,
     token: Option<&str>,
     client: &C,
     read_file: R,
+    list_dir: L,
 ) -> Result<String, PluginError>
 where
     C: client::GitHubClient + ?Sized,
     R: Fn(&Path) -> Result<Vec<u8>, std::io::Error>,
+    L: Fn(&Path) -> Result<Vec<assets::AssetEntry>, std::io::Error>,
 {
-    match post_release::handle_post_release(payload, cfg, token, client, read_file)? {
+    match post_release::handle_post_release_with_fs(
+        payload, cfg, token, client, read_file, list_dir,
+    )? {
         Some(release) => encode_protocol_response(&release),
         None => encode_protocol_response(&serde_json::json!({})),
     }
@@ -124,9 +154,14 @@ pub fn invoke(input: String) -> FnResult<String> {
 
     let env_lookup = |key: &str| -> Option<String> { extism_pdk::config::get(key).ok().flatten() };
 
-    invoke_with(&input, token.as_deref(), &client, env_lookup, |p| {
-        std::fs::read(p)
-    })
+    invoke_with_fs(
+        &input,
+        token.as_deref(),
+        &client,
+        env_lookup,
+        |p| std::fs::read(p),
+        assets::list_directory_entries,
+    )
     .map_err(Into::into)
 }
 
