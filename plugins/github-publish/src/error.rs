@@ -9,6 +9,10 @@ pub enum PluginError {
     #[error("invalid invocation envelope: {0}")]
     Envelope(#[source] serde_json::Error),
 
+    /// The host sent a wire protocol version this plugin does not implement.
+    #[error("unsupported protocol `{received}`: expected `{expected}`")]
+    UnsupportedProtocol { received: String, expected: String },
+
     /// The envelope named a capability this plugin does not implement.
     #[error("unsupported capability `{capability}`")]
     UnsupportedCapability { capability: String },

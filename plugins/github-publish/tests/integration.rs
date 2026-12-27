@@ -21,6 +21,7 @@ fn end_to_end_pre_bump_and_post_release_lifecycle() {
 
     // 1. Phase 1: Pre-bump preflight check
     let pre_bump_envelope = r#"{
+        "protocol": "1",
         "capability": "lifecycle.v1",
         "operation": "on_pre_bump",
         "payload": {
@@ -66,6 +67,7 @@ fn end_to_end_pre_bump_and_post_release_lifecycle() {
     let rendered_notes = "## v0.2.0\n\n### Features\n- Added official github-publish plugin (#50)\n- Sandboxed asset upload with automatic checksums\n\n### Bug Fixes\n- Fixed preflight verification on Windows MSVC";
 
     let post_release_envelope = serde_json::json!({
+        "protocol": "1",
         "capability": "lifecycle.v1",
         "operation": "on_post_release",
         "payload": {
@@ -138,6 +140,7 @@ fn pre_bump_collision_stops_release() {
     envs.insert("GITHUB_REPOSITORY".to_string(), "cutver/cutver".to_string());
 
     let pre_bump_envelope = r#"{
+        "protocol": "1",
         "capability": "lifecycle.v1",
         "operation": "on_pre_bump",
         "payload": {
@@ -171,6 +174,7 @@ fn dry_run_skips_mutating_api_calls() {
     envs.insert("GITHUB_REPOSITORY".to_string(), "cutver/cutver".to_string());
 
     let post_release_envelope = r#"{
+        "protocol": "1",
         "capability": "lifecycle.v1",
         "operation": "on_post_release",
         "payload": {
@@ -191,7 +195,8 @@ fn dry_run_skips_mutating_api_calls() {
     )
     .unwrap();
 
-    assert_eq!(res_str, "{}");
+    let parsed: serde_json::Value = serde_json::from_str(&res_str).unwrap();
+    assert_eq!(parsed, serde_json::json!({ "protocol": "1" }));
     assert_eq!(mock.created_releases.lock().unwrap().len(), 0);
     assert_eq!(mock.uploaded_assets.lock().unwrap().len(), 0);
 }
@@ -205,6 +210,7 @@ fn broken_plugin_config_aborts_before_any_api_call() {
     envs.insert("GITHUB_REPOSITORY".to_string(), "cutver/cutver".to_string());
 
     let envelope = serde_json::json!({
+        "protocol": "1",
         "capability": "lifecycle.v1",
         "operation": "on_post_release",
         "payload": {
@@ -257,6 +263,7 @@ fn broken_plugin_config_aborts_pre_bump_before_any_api_call() {
     envs.insert("GITHUB_REPOSITORY".to_string(), "cutver/cutver".to_string());
 
     let envelope = serde_json::json!({
+        "protocol": "1",
         "capability": "lifecycle.v1",
         "operation": "on_pre_bump",
         "payload": {
