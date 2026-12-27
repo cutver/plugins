@@ -4,7 +4,7 @@ use crate::checksum::{generate_checksums_file, sha256_digest};
 use crate::client::GitHubClient;
 use crate::error::PluginError;
 use crate::types::{
-    AssetFile, CreateReleaseRequest, PublishConfig, ReleaseResponse, Repository,
+    AssetFile, CreateReleaseRequest, MakeLatest, PublishConfig, ReleaseResponse, Repository,
     format_release_title, is_prerelease,
 };
 use cutver_pdk::PostReleasePayload;
@@ -88,6 +88,7 @@ where
         body,
         draft: config.draft,
         prerelease,
+        make_latest: resolve_make_latest(config, prerelease),
         generate_release_notes: generate_notes,
         discussion_category_name: config.discussion_category_name.clone(),
     };
@@ -145,6 +146,16 @@ where
     }
 
     Ok(Some(release_res))
+}
+
+fn resolve_make_latest(config: &PublishConfig, prerelease: bool) -> Option<MakeLatest> {
+    if config.make_latest.is_some() {
+        return config.make_latest;
+    }
+    if prerelease {
+        return Some(MakeLatest::False);
+    }
+    None
 }
 
 fn resolve_asset_path(root_dir: &str, pattern: &str) -> PathBuf {
@@ -225,6 +236,7 @@ mod tests {
         assert_eq!(req.body, RENDERED_NOTES);
         assert!(!req.generate_release_notes);
         assert!(!req.prerelease);
+        assert_eq!(req.make_latest, None);
 
         // Assets and checksums are unaffected by where the body came from.
         let assets = mock.uploaded_assets.lock().unwrap();
@@ -337,5 +349,26 @@ mod tests {
 
         let releases = mock.created_releases.lock().unwrap();
         assert!(releases[0].1.prerelease);
+        assert_eq!(releases[0].1.make_latest, Some(MakeLatest::False));
+    }
+
+    #[test]
+    fn explicit_make_latest_overrides_default_for_stable_release() {
+        let payload = sample_payload(false);
+        let config = PublishConfig {
+            repository: Some("cutver/plugins".to_string()),
+            make_latest: Some(MakeLatest::False),
+            ..Default::default()
+        };
+        let mock = MockGitHubClient::new();
+
+        handle_post_release(&payload, &config, Some("token"), &mock, |_| {
+            Err(std::io::Error::new(std::io::ErrorKind::NotFound, "none"))
+        })
+        .unwrap();
+
+        let releases = mock.created_releases.lock().unwrap();
+        assert!(!releases[0].1.prerelease);
+        assert_eq!(releases[0].1.make_latest, Some(MakeLatest::False));
     }
 }

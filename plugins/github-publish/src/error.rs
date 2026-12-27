@@ -110,4 +110,12 @@ pub enum PluginError {
         key: String,
         remedy: String,
     },
+
+    /// An environment variable override carried an invalid value.
+    #[error("invalid environment value for `{key}` (`{value}`): expected {expected}")]
+    InvalidEnvValue {
+        key: String,
+        value: String,
+        expected: &'static str,
+    },
 }

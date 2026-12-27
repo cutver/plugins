@@ -316,6 +316,7 @@ mod tests {
             body: "Notes".to_string(),
             draft: false,
             prerelease: false,
+            make_latest: None,
             generate_release_notes: false,
             discussion_category_name: None,
         };
