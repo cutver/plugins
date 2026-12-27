@@ -8,6 +8,7 @@ pub mod checksum;
 pub mod client;
 pub mod config;
 pub mod error;
+pub mod http_contract;
 pub mod post_release;
 pub mod pre_bump;
 pub mod types;

@@ -178,3 +178,107 @@ fn explicit_make_latest_overrides_default_for_stable_release() {
     assert!(!releases[0].1.prerelease);
     assert_eq!(releases[0].1.make_latest, Some(MakeLatest::False));
 }
+
+#[test]
+fn resumes_existing_release_on_422_and_skips_uploaded_assets() {
+    use crate::types::ReleaseAssetInfo;
+
+    let payload = sample_payload(false);
+    let config = PublishConfig {
+        repository: Some("cutver/plugins".to_string()),
+        assets: vec!["dist/a.tar.gz".to_string(), "dist/b.tar.gz".to_string()],
+        checksums: Some(true),
+        ..Default::default()
+    };
+    let existing = ReleaseResponse {
+        id: 77,
+        tag_name: "v0.2.0".to_string(),
+        html_url: "https://github.com/cutver/plugins/releases/tag/v0.2.0".to_string(),
+        upload_url:
+            "https://uploads.github.com/repos/cutver/plugins/releases/77/assets{?name,label}"
+                .to_string(),
+        assets: vec![ReleaseAssetInfo {
+            id: 1,
+            name: "a.tar.gz".to_string(),
+        }],
+    };
+    let mut mock = MockGitHubClient::new().with_existing_release(existing);
+    mock.fail_create_with_422 = true;
+
+    let result = handle_post_release(&payload, &config, Some("token"), &mock, |path| {
+        Ok(format!("bytes:{}", path.display()).into_bytes())
+    })
+    .unwrap()
+    .expect("existing release must be returned");
+
+    assert_eq!(result.id, 77);
+    let uploaded = mock.uploaded_assets.lock().unwrap();
+    let names: Vec<&str> = uploaded.iter().map(|item| item.1.as_str()).collect();
+    assert_eq!(names, vec!["b.tar.gz", "checksums.txt"]);
+    let checksums = String::from_utf8(uploaded[1].2.clone()).unwrap();
+    assert!(checksums.contains("a.tar.gz"));
+    assert!(checksums.contains("b.tar.gz"));
+}
+
+#[test]
+fn propagates_422_when_no_existing_release_matches_tag() {
+    let payload = sample_payload(false);
+    let config = PublishConfig {
+        repository: Some("cutver/plugins".to_string()),
+        ..Default::default()
+    };
+    let mut mock = MockGitHubClient::new();
+    mock.fail_create_with_422 = true;
+
+    let err = handle_post_release(&payload, &config, Some("token"), &mock, |_| {
+        Err(std::io::Error::new(std::io::ErrorKind::NotFound, "none"))
+    })
+    .unwrap_err();
+
+    assert!(matches!(err, PluginError::GitHubApi { status: 422, .. }));
+}
+
+#[test]
+fn reuses_existing_draft_release_and_skips_existing_checksums() {
+    use crate::types::ReleaseAssetInfo;
+
+    let payload = sample_payload(false);
+    let config = PublishConfig {
+        repository: Some("cutver/plugins".to_string()),
+        assets: vec!["dist/a.tar.gz".to_string(), "dist/b.tar.gz".to_string()],
+        draft: true,
+        checksums: Some(true),
+        ..Default::default()
+    };
+    let existing = ReleaseResponse {
+        id: 88,
+        tag_name: "v0.2.0".to_string(),
+        html_url: "https://github.com/cutver/plugins/releases/tag/v0.2.0".to_string(),
+        upload_url:
+            "https://uploads.github.com/repos/cutver/plugins/releases/88/assets{?name,label}"
+                .to_string(),
+        assets: vec![
+            ReleaseAssetInfo {
+                id: 1,
+                name: "a.tar.gz".to_string(),
+            },
+            ReleaseAssetInfo {
+                id: 2,
+                name: "checksums.txt".to_string(),
+            },
+        ],
+    };
+    let mock = MockGitHubClient::new().with_existing_release(existing);
+
+    let result = handle_post_release(&payload, &config, Some("token"), &mock, |_| {
+        Ok(b"payload".to_vec())
+    })
+    .unwrap()
+    .expect("existing draft must be returned");
+
+    assert_eq!(result.id, 88);
+    assert_eq!(mock.created_releases.lock().unwrap().len(), 0);
+    let uploaded = mock.uploaded_assets.lock().unwrap();
+    let names: Vec<&str> = uploaded.iter().map(|item| item.1.as_str()).collect();
+    assert_eq!(names, vec!["b.tar.gz"]);
+}

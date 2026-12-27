@@ -6,20 +6,24 @@ Built on the sandboxed `wasm32-wasip1` runtime via Extism and `cutver-pdk`.
 ## Features
 
 - **Preflight Verification (`on_pre_bump`)**:
-  - Validates `GITHUB_TOKEN` presence and repository write access.
+  - Validates `GITHUB_TOKEN` presence and repository write permission (`permissions.push`, when returned by GitHub).
   - Checks if the release tag (`v{version}`) already exists on GitHub to prevent duplicate tags or failed releases after local mutations.
   - Refuses to run when the plugin configuration is unreadable, malformed or carries an unknown key (`src/config.rs`), so nothing is mutated on the strength of a typo.
+- **Protocol v1 Contract (`cutver-pdk` 0.2.0)**:
+  - Rejects envelopes missing `protocol` or declaring a version other than `"1"`, and echoes `"protocol": "1"` on every JSON response.
 - **Release Notes from the Host (`on_post_release`)**:
   - Publishes the `notes` entry Cutver rendered from the project's changelog template, verbatim and heading included. The plugin never re-reads the working tree, so what the changelog says is exactly what the release says.
   - Fails closed with an explicit error when the host supplies no entry, instead of inventing a placeholder body. Cutver only renders an entry when `cutver.toml` declares `[changelog] path`.
-  - `generate_release_notes = true` asks GitHub to generate the body from pull requests instead, for projects that keep no changelog. Requires `cutver-pdk` 0.1.1 or newer.
-- **SemVer Prerelease Detection**:
-  - Automatically identifies prerelease tags (e.g. `1.0.0-rc.1`, `0.2.0-beta`) and sets `prerelease = true`.
-- **Release Asset Uploads with Checksums**:
-  - Uploads compiled binaries, packages, and tarballs to GitHub Release assets.
-  - Automatically calculates SHA-256 for all uploaded assets and generates/uploads a GNU/BSD-compatible `checksums.txt` sidecar.
+  - `generate_release_notes = true` asks GitHub to generate the body from pull requests instead, for projects that keep no changelog.
+- **SemVer Prerelease Detection & `make_latest`**:
+  - Strips `+build` metadata before checking `-`, so `1.0.0+build-1` stays stable while `1.0.0-canary.1+build-2` marks `prerelease = true` and defaults `make_latest = "false"`.
+  - Supports explicit `make_latest` (`"true"`, `"false"`, `"legacy"`) in `cutver.toml` or `GITHUB_PUBLISH_MAKE_LATEST` for custom channels and maintenance branches.
+- **Deterministic Asset Globs, Checksums & `--resume` Idempotency**:
+  - Expands `*`, `?`, and `**` deterministically in sorted order without extra crates, rejecting `..` traversal, empty globs, and duplicate asset basenames.
+  - Calculates SHA-256 for every matched asset and attaches a GNU/BSD-compatible `checksums.txt` sidecar.
+  - Reuses existing published releases (on HTTP `422`) or drafts when re-run under `cutver release publish --resume`, skipping assets already uploaded while keeping `checksums.txt` complete.
 - **Dry-Run Support**:
-  - Full simulation support with `cutver bump --dry-run`: preflight validation runs without mutating any remote resources.
+  - Full simulation support with `cutver release bump --dry-run`: preflight validation runs without mutating any remote resources.
 
 ---
 
@@ -58,6 +62,9 @@ draft = false
 
 # Override prerelease flag (default: auto-detected from version string)
 # prerelease = false
+
+# Override GitHub `make_latest` ("true", "false", "legacy"; defaults to "false" for prereleases)
+# make_latest = "false"
 
 # Let GitHub generate the release body from pull requests when Cutver supplies no
 # rendered entry (default: false)
@@ -117,6 +124,7 @@ The plugin can also read configuration from standard CI environment variables de
 | `GITHUB_PUBLISH_ASSETS` | Comma-separated list of asset paths. |
 | `GITHUB_PUBLISH_CHECKSUMS` | Set to `"true"` or `"false"`. |
 | `GITHUB_PUBLISH_DRAFT` | Set to `"true"` or `"false"`. |
+| `GITHUB_PUBLISH_MAKE_LATEST` | Set to `"true"`, `"false"`, or `"legacy"` (invalid values fail closed). |
 | `GITHUB_PUBLISH_TITLE` | Release title template. |
 
 ---

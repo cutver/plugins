@@ -58,6 +58,13 @@ pub struct CreateReleaseRequest {
     pub discussion_category_name: Option<String>,
 }
 
+/// Minimal metadata for an asset already attached to a GitHub Release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseAssetInfo {
+    pub id: u64,
+    pub name: String,
+}
+
 /// Relevant fields returned by GitHub when a release is created or fetched.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReleaseResponse {
@@ -65,6 +72,8 @@ pub struct ReleaseResponse {
     pub tag_name: String,
     pub html_url: String,
     pub upload_url: String,
+    #[serde(default)]
+    pub assets: Vec<ReleaseAssetInfo>,
 }
 
 /// An asset to be uploaded to a release.

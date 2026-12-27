@@ -193,14 +193,13 @@ where
     if let Some(raw) = env_lookup("GITHUB_PUBLISH_MAKE_LATEST") {
         let trimmed = raw.trim();
         if !trimmed.is_empty() {
-            config.make_latest =
-                Some(
-                    MakeLatest::from_str(trimmed).map_err(|expected| PluginError::InvalidEnvValue {
-                        key: "GITHUB_PUBLISH_MAKE_LATEST".to_string(),
-                        value: trimmed.to_string(),
-                        expected,
-                    })?,
-                );
+            config.make_latest = Some(MakeLatest::from_str(trimmed).map_err(|expected| {
+                PluginError::InvalidEnvValue {
+                    key: "GITHUB_PUBLISH_MAKE_LATEST".to_string(),
+                    value: trimmed.to_string(),
+                    expected,
+                }
+            })?);
         }
     }
 

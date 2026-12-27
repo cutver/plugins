@@ -127,11 +127,7 @@ fn resolve_literal_path(root_dir: &str, pattern: &str) -> PathBuf {
     Path::new(root_dir).join(pattern)
 }
 
-fn expand_glob<L>(
-    root_dir: &str,
-    pattern: &str,
-    list_dir: &L,
-) -> Result<Vec<PathBuf>, PluginError>
+fn expand_glob<L>(root_dir: &str, pattern: &str, list_dir: &L) -> Result<Vec<PathBuf>, PluginError>
 where
     L: Fn(&Path) -> Result<Vec<AssetEntry>, std::io::Error>,
 {

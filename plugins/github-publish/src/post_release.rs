@@ -9,6 +9,7 @@ use crate::types::{
     format_release_title, is_prerelease,
 };
 use cutver_pdk::PostReleasePayload;
+use std::collections::HashSet;
 use std::path::Path;
 
 const CONTENT_TYPES: &[(&str, &str)] = &[
@@ -87,19 +88,66 @@ where
         discussion_category_name: config.discussion_category_name.clone(),
     };
 
-    let release_res = client.create_release(&repo, &release_req)?;
+    let release_res = ensure_release(client, &repo, &release_req)?;
+    let existing_assets: HashSet<&str> = release_res
+        .assets
+        .iter()
+        .map(|asset| asset.name.as_str())
+        .collect();
     let asset_paths = assets::resolve_asset_paths(&payload.root_dir, &config.assets, &list_dir)?;
-    let checksum_entries = upload_assets(&asset_paths, &read_file, client, &release_res)?;
-    upload_checksums(config, &checksum_entries, client, &release_res)?;
+    let checksum_entries = upload_missing_assets(
+        &asset_paths,
+        &existing_assets,
+        &read_file,
+        client,
+        &release_res,
+    )?;
+    upload_missing_checksums(
+        config,
+        &checksum_entries,
+        &existing_assets,
+        client,
+        &release_res,
+    )?;
     Ok(Some(release_res))
 }
 
-fn validate_credentials(config: &PublishConfig, token: Option<&str>) -> Result<Repository, PluginError> {
+fn ensure_release<C: GitHubClient + ?Sized>(
+    client: &C,
+    repo: &Repository,
+    req: &CreateReleaseRequest,
+) -> Result<ReleaseResponse, PluginError> {
+    if req.draft
+        && let Some(existing) = client.find_release_by_tag(repo, &req.tag_name)?
+    {
+        return Ok(existing);
+    }
+    match client.create_release(repo, req) {
+        Ok(created) => Ok(created),
+        Err(err @ PluginError::GitHubApi { status: 422, .. }) => {
+            match client.find_release_by_tag(repo, &req.tag_name)? {
+                Some(existing) => Ok(existing),
+                None => Err(err),
+            }
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn validate_credentials(
+    config: &PublishConfig,
+    token: Option<&str>,
+) -> Result<Repository, PluginError> {
     let has_token = token.is_some_and(|value| !value.trim().is_empty());
     if !has_token {
         return Err(PluginError::MissingToken);
     }
-    let Some(repo_slug) = config.repository.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+    let Some(repo_slug) = config
+        .repository
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
         return Err(PluginError::MissingRepository);
     };
     Repository::parse(repo_slug)
@@ -126,8 +174,9 @@ fn resolve_make_latest(config: &PublishConfig, prerelease: bool) -> Option<MakeL
     None
 }
 
-fn upload_assets<C: GitHubClient + ?Sized, R>(
+fn upload_missing_assets<C: GitHubClient + ?Sized, R>(
     asset_paths: &[std::path::PathBuf],
+    existing_assets: &HashSet<&str>,
     read_file: &R,
     client: &C,
     release_res: &ReleaseResponse,
@@ -150,7 +199,9 @@ where
             })?
             .to_string();
         checksum_entries.push((filename.clone(), sha256_digest(&bytes)));
-
+        if existing_assets.contains(filename.as_str()) {
+            continue;
+        }
         let asset_file = AssetFile {
             path: asset_path.display().to_string(),
             content_type: guess_content_type(&filename).to_string(),
@@ -162,14 +213,15 @@ where
     Ok(checksum_entries)
 }
 
-fn upload_checksums<C: GitHubClient + ?Sized>(
+fn upload_missing_checksums<C: GitHubClient + ?Sized>(
     config: &PublishConfig,
     checksum_entries: &[(String, String)],
+    existing_assets: &HashSet<&str>,
     client: &C,
     release_res: &ReleaseResponse,
 ) -> Result<(), PluginError> {
     let should_upload = config.checksums.unwrap_or(!checksum_entries.is_empty());
-    if !should_upload || checksum_entries.is_empty() {
+    if !should_upload || checksum_entries.is_empty() || existing_assets.contains("checksums.txt") {
         return Ok(());
     }
     let refs: Vec<(&str, &str)> = checksum_entries

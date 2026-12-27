@@ -57,6 +57,12 @@ pub enum PluginError {
         message: String,
     },
 
+    /// Token can read the repository but lacks push/write permission.
+    #[error(
+        "token lacks push permission on `{repository}`: grant `contents: write` or use a token with write access"
+    )]
+    InsufficientPermissions { repository: String },
+
     /// An asset could not be read.
     #[error("failed to read asset at `{path}`: {reason}")]
     AssetRead { path: String, reason: String },
@@ -73,7 +79,9 @@ pub enum PluginError {
     },
 
     /// Two distinct matched paths would upload under the same GitHub asset name.
-    #[error("duplicate release asset filename `{filename}` matched by both `{first}` and `{second}`")]
+    #[error(
+        "duplicate release asset filename `{filename}` matched by both `{first}` and `{second}`"
+    )]
     DuplicateAssetFilename {
         filename: String,
         first: String,

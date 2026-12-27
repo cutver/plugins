@@ -3,7 +3,9 @@
 use super::*;
 use std::collections::HashMap;
 
-fn fake_tree(entries: &[(&str, &[(&str, bool)])]) -> impl Fn(&Path) -> Result<Vec<AssetEntry>, std::io::Error> {
+fn fake_tree(
+    entries: &[(&str, &[(&str, bool)])],
+) -> impl Fn(&Path) -> Result<Vec<AssetEntry>, std::io::Error> {
     let mut map: HashMap<String, Vec<AssetEntry>> = HashMap::new();
     for (dir, children) in entries {
         let list = children
@@ -127,7 +129,14 @@ fn lists_real_directory_entries_sorted() {
     let entries = list_directory_entries(&dir).unwrap();
     let names: Vec<String> = entries
         .iter()
-        .map(|entry| entry.path.file_name().unwrap().to_string_lossy().into_owned())
+        .map(|entry| {
+            entry
+                .path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
         .collect();
     assert_eq!(names, vec!["a.txt", "b.txt", "sub"]);
     assert!(!entries[0].is_dir);
