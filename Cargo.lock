@@ -77,6 +77,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cutver-pdk"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3c4db8b5b2369132220958996d2fb0921806311f3724447bb838ea63466321f"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -178,7 +188,7 @@ dependencies = [
 name = "github-publish"
 version = "0.2.1"
 dependencies = [
- "cutver-pdk",
+ "cutver-pdk 0.2.0",
  "extism-pdk",
  "serde",
  "serde_json",
@@ -191,7 +201,7 @@ dependencies = [
 name = "github-releases"
 version = "0.1.0"
 dependencies = [
- "cutver-pdk",
+ "cutver-pdk 0.1.1",
  "extism-pdk",
  "serde",
  "serde_json",

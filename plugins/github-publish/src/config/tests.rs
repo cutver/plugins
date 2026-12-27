@@ -294,6 +294,7 @@ fn applies_env_overrides() {
         ("GITHUB_PUBLISH_ASSETS", "dist/app.tar.gz, dist/app.zip"),
         ("GITHUB_PUBLISH_DRAFT", "true"),
         ("GITHUB_PUBLISH_CHECKSUMS", "true"),
+        ("GITHUB_PUBLISH_MAKE_LATEST", "false"),
     ];
 
     let config = load_config(
@@ -311,4 +312,25 @@ fn applies_env_overrides() {
     assert_eq!(config.assets, vec!["dist/app.tar.gz", "dist/app.zip"]);
     assert!(config.draft);
     assert_eq!(config.checksums, Some(true));
+    assert_eq!(config.make_latest, Some(MakeLatest::False));
+}
+
+#[test]
+fn parses_make_latest_from_toml() {
+    let body = "[plugins.github-publish.config]\nmake_latest = \"legacy\"\n";
+    let config = load_config(ROOT, |_| None, reader_with(body)).unwrap();
+    assert_eq!(config.make_latest, Some(MakeLatest::Legacy));
+}
+
+#[test]
+fn rejects_invalid_make_latest_env_override() {
+    let err = load_config(
+        ROOT,
+        |key| (key == "GITHUB_PUBLISH_MAKE_LATEST").then(|| "sometimes".to_string()),
+        missing_reader,
+    )
+    .unwrap_err();
+
+    assert!(matches!(err, PluginError::InvalidEnvValue { .. }));
+    assert!(err.to_string().contains("GITHUB_PUBLISH_MAKE_LATEST"));
 }

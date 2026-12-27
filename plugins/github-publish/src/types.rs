@@ -47,12 +47,22 @@ pub struct CreateReleaseRequest {
     pub draft: bool,
     /// `true` to identify the release as a prerelease.
     pub prerelease: bool,
+    /// Controls whether GitHub marks the published release as `latest`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub make_latest: Option<MakeLatest>,
     /// Whether to automatically generate the name and body for this release.
     #[serde(default)]
     pub generate_release_notes: bool,
     /// If specified, also creates a discussion in the specified category.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub discussion_category_name: Option<String>,
+}
+
+/// Minimal metadata for an asset already attached to a GitHub Release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseAssetInfo {
+    pub id: u64,
+    pub name: String,
 }
 
 /// Relevant fields returned by GitHub when a release is created or fetched.
@@ -62,6 +72,8 @@ pub struct ReleaseResponse {
     pub tag_name: String,
     pub html_url: String,
     pub upload_url: String,
+    #[serde(default)]
+    pub assets: Vec<ReleaseAssetInfo>,
 }
 
 /// An asset to be uploaded to a release.
@@ -75,6 +87,28 @@ pub struct AssetFile {
     pub bytes: Vec<u8>,
     /// Content-Type MIME string.
     pub content_type: String,
+}
+
+/// Controls whether GitHub marks a published release as the repository's latest release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MakeLatest {
+    True,
+    False,
+    Legacy,
+}
+
+impl std::str::FromStr for MakeLatest {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "true" => Ok(Self::True),
+            "false" => Ok(Self::False),
+            "legacy" => Ok(Self::Legacy),
+            _ => Err("expected `true`, `false`, or `legacy`"),
+        }
+    }
 }
 
 /// Structured configuration for `github-publish`.
@@ -105,6 +139,11 @@ pub struct PublishConfig {
     #[serde(default)]
     pub prerelease: Option<bool>,
 
+    /// Explicit override for GitHub's `make_latest` field (`"true"`, `"false"`, `"legacy"`).
+    /// When `None`, prereleases default to `"false"` and stable releases omit the field.
+    #[serde(default)]
+    pub make_latest: Option<MakeLatest>,
+
     /// Let GitHub generate the release body from the repository's pull requests.
     /// Only used when the host supplies no rendered entry; it never overrides one.
     #[serde(default)]
@@ -132,6 +171,7 @@ impl Default for PublishConfig {
             checksums: None,
             draft: false,
             prerelease: None,
+            make_latest: None,
             generate_release_notes: false,
             title_template: default_title_template(),
             discussion_category_name: None,
@@ -145,14 +185,13 @@ fn default_title_template() -> String {
 }
 
 /// Detects if a SemVer string represents a prerelease (e.g. `"1.0.0-rc.1"`, `"0.2.0-beta"`).
+/// Build metadata after `+` is stripped before checking the prerelease separator `-`.
 pub fn is_prerelease(version: &str) -> bool {
     let clean = version.trim().trim_start_matches('v');
-    // A standard SemVer with prerelease contains a hyphen after the PATCH number.
-    if let Some((_core, pre)) = clean.split_once('-') {
-        !pre.is_empty()
-    } else {
-        false
-    }
+    let without_build = clean.split_once('+').map_or(clean, |(before, _)| before);
+    without_build
+        .split_once('-')
+        .is_some_and(|(_, pre)| !pre.is_empty())
 }
 
 /// Formats the release title substituting `{tag}` and `{version}`.
@@ -187,9 +226,36 @@ mod tests {
     fn prerelease_detection() {
         assert!(!is_prerelease("1.0.0"));
         assert!(!is_prerelease("v0.13.0"));
+        assert!(!is_prerelease("1.0.0+build-1"));
+        assert!(!is_prerelease("1.0.0-"));
         assert!(is_prerelease("1.0.0-alpha.1"));
         assert!(is_prerelease("v0.14.0-rc.2"));
         assert!(is_prerelease("0.1.0-beta"));
+        assert!(is_prerelease("1.0.0-canary.1+build-2"));
+        assert!(is_prerelease("v2.3.0-preview.1"));
+    }
+
+    #[test]
+    fn make_latest_serializes_and_parses() {
+        use std::str::FromStr;
+
+        assert_eq!(MakeLatest::from_str("true").unwrap(), MakeLatest::True);
+        assert_eq!(MakeLatest::from_str(" FALSE ").unwrap(), MakeLatest::False);
+        assert_eq!(MakeLatest::from_str("Legacy").unwrap(), MakeLatest::Legacy);
+        assert!(MakeLatest::from_str("invalid").is_err());
+
+        assert_eq!(
+            serde_json::to_string(&MakeLatest::True).unwrap(),
+            "\"true\""
+        );
+        assert_eq!(
+            serde_json::to_string(&MakeLatest::False).unwrap(),
+            "\"false\""
+        );
+        assert_eq!(
+            serde_json::to_string(&MakeLatest::Legacy).unwrap(),
+            "\"legacy\""
+        );
     }
 
     #[test]

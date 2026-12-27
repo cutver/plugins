@@ -1,8 +1,9 @@
 //! Configuration loader for `github-publish`.
 
 use crate::error::PluginError;
-use crate::types::PublishConfig;
+use crate::types::{MakeLatest, PublishConfig};
 use std::path::Path;
+use std::str::FromStr;
 
 /// Plugin key inside `cutver.toml`'s `[plugins]` table.
 const PLUGIN_KEY: &str = "github-publish";
@@ -41,7 +42,7 @@ where
         Some(table) => config_from_table(&path, table)?,
         None => PublishConfig::default(),
     };
-    apply_env_overrides(&mut config, &env_lookup);
+    apply_env_overrides(&mut config, &env_lookup)?;
     Ok(config)
 }
 
@@ -96,10 +97,9 @@ fn table_entry<'a>(
 /// Joins a dotted key prefix with `key`, skipping the prefix when it is empty.
 fn join_key(prefix: &str, key: &str) -> String {
     if prefix.is_empty() {
-        key.to_string()
-    } else {
-        format!("{prefix}.{key}")
+        return key.to_string();
     }
+    format!("{prefix}.{key}")
 }
 
 /// Reads `path` as UTF-8 text, treating only a missing file as "no configuration".
@@ -154,7 +154,7 @@ fn reject_removed_keys(path: &Path, table: &toml::Table) -> Result<(), PluginErr
 }
 
 /// Applies environment overrides on top of the file configuration.
-fn apply_env_overrides<F>(config: &mut PublishConfig, env_lookup: &F)
+fn apply_env_overrides<F>(config: &mut PublishConfig, env_lookup: &F) -> Result<(), PluginError>
 where
     F: Fn(&str) -> Option<String>,
 {
@@ -189,6 +189,21 @@ where
     {
         config.title_template = title_env.trim().to_string();
     }
+
+    if let Some(raw) = env_lookup("GITHUB_PUBLISH_MAKE_LATEST") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            config.make_latest = Some(MakeLatest::from_str(trimmed).map_err(|expected| {
+                PluginError::InvalidEnvValue {
+                    key: "GITHUB_PUBLISH_MAKE_LATEST".to_string(),
+                    value: trimmed.to_string(),
+                    expected,
+                }
+            })?);
+        }
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]

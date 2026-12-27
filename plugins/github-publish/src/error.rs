@@ -9,6 +9,10 @@ pub enum PluginError {
     #[error("invalid invocation envelope: {0}")]
     Envelope(#[source] serde_json::Error),
 
+    /// The host sent a wire protocol version this plugin does not implement.
+    #[error("unsupported protocol `{received}`: expected `{expected}`")]
+    UnsupportedProtocol { received: String, expected: String },
+
     /// The envelope named a capability this plugin does not implement.
     #[error("unsupported capability `{capability}`")]
     UnsupportedCapability { capability: String },
@@ -53,9 +57,36 @@ pub enum PluginError {
         message: String,
     },
 
+    /// Token can read the repository but lacks push/write permission.
+    #[error(
+        "token lacks push permission on `{repository}`: grant `contents: write` or use a token with write access"
+    )]
+    InsufficientPermissions { repository: String },
+
     /// An asset could not be read.
     #[error("failed to read asset at `{path}`: {reason}")]
     AssetRead { path: String, reason: String },
+
+    /// An asset glob matched zero files.
+    #[error("asset pattern `{pattern}` matched no files")]
+    AssetGlobEmpty { pattern: String },
+
+    /// An asset glob pattern is invalid or escapes the workspace.
+    #[error("invalid asset pattern `{pattern}`: {reason}")]
+    AssetGlobInvalid {
+        pattern: String,
+        reason: &'static str,
+    },
+
+    /// Two distinct matched paths would upload under the same GitHub asset name.
+    #[error(
+        "duplicate release asset filename `{filename}` matched by both `{first}` and `{second}`"
+    )]
+    DuplicateAssetFilename {
+        filename: String,
+        first: String,
+        second: String,
+    },
 
     /// Error making HTTP request.
     #[error("HTTP request to `{url}` failed: {reason}")]
@@ -105,5 +136,13 @@ pub enum PluginError {
         path: String,
         key: String,
         remedy: String,
+    },
+
+    /// An environment variable override carried an invalid value.
+    #[error("invalid environment value for `{key}` (`{value}`): expected {expected}")]
+    InvalidEnvValue {
+        key: String,
+        value: String,
+        expected: &'static str,
     },
 }

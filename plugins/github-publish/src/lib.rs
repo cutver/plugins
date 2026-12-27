@@ -3,16 +3,19 @@
 //! Implements `lifecycle.v1` for `on_pre_bump` (fail-safe preflight verification)
 //! and `on_post_release` (release creation and asset upload engine).
 
+pub mod assets;
 pub mod checksum;
 pub mod client;
 pub mod config;
 pub mod error;
+pub mod http_contract;
 pub mod post_release;
 pub mod pre_bump;
 pub mod types;
 
 use cutver_pdk::{
-    Capability, PluginInvocation, PluginOperation, PostReleasePayload, PreBumpPayload,
+    Capability, PROTOCOL_VERSION, PluginInvocation, PluginOperation, PostReleasePayload,
+    PreBumpPayload,
 };
 use error::PluginError;
 use std::path::Path;
@@ -33,8 +36,40 @@ where
     E: Fn(&str) -> Option<String>,
     R: Fn(&Path) -> Result<Vec<u8>, std::io::Error>,
 {
+    invoke_with_fs(
+        input,
+        token,
+        client,
+        env_lookup,
+        read_file,
+        assets::list_directory_entries,
+    )
+}
+
+/// Core invocation dispatcher with injectable file-read and directory-listing ports.
+pub fn invoke_with_fs<C, E, R, L>(
+    input: &str,
+    token: Option<&str>,
+    client: &C,
+    env_lookup: E,
+    read_file: R,
+    list_dir: L,
+) -> Result<String, PluginError>
+where
+    C: client::GitHubClient + ?Sized,
+    E: Fn(&str) -> Option<String>,
+    R: Fn(&Path) -> Result<Vec<u8>, std::io::Error>,
+    L: Fn(&Path) -> Result<Vec<assets::AssetEntry>, std::io::Error>,
+{
     let invocation: PluginInvocation =
         serde_json::from_str(input).map_err(PluginError::Envelope)?;
+
+    if invocation.protocol != PROTOCOL_VERSION {
+        return Err(PluginError::UnsupportedProtocol {
+            received: invocation.protocol,
+            expected: PROTOCOL_VERSION.to_string(),
+        });
+    }
 
     if invocation.capability != Capability::LifecycleV1 {
         return Err(PluginError::UnsupportedCapability {
@@ -54,7 +89,7 @@ where
 
             let cfg = config::load_config(&payload.root_dir, &env_lookup, &read_file)?;
             let response = pre_bump::handle_pre_bump(&payload, &cfg, token, client)?;
-            serde_json::to_string(&response).map_err(PluginError::Response)
+            encode_protocol_response(&response)
         }
         PluginOperation::OnPostRelease => {
             let payload: PostReleasePayload =
@@ -66,7 +101,7 @@ where
                 })?;
 
             let cfg = config::load_config(&payload.root_dir, &env_lookup, &read_file)?;
-            handle_post_release_and_format(&payload, &cfg, token, client, read_file)
+            handle_post_release_and_format(&payload, &cfg, token, client, read_file, list_dir)
         }
         other => Err(PluginError::UnsupportedOperation {
             operation: other.as_str().to_string(),
@@ -74,23 +109,36 @@ where
     }
 }
 
-fn handle_post_release_and_format<C, R>(
+fn handle_post_release_and_format<C, R, L>(
     payload: &PostReleasePayload,
     cfg: &types::PublishConfig,
     token: Option<&str>,
     client: &C,
     read_file: R,
+    list_dir: L,
 ) -> Result<String, PluginError>
 where
     C: client::GitHubClient + ?Sized,
     R: Fn(&Path) -> Result<Vec<u8>, std::io::Error>,
+    L: Fn(&Path) -> Result<Vec<assets::AssetEntry>, std::io::Error>,
 {
-    let result = post_release::handle_post_release(payload, cfg, token, client, read_file)?;
-    if let Some(release) = result {
-        serde_json::to_string(&release).map_err(PluginError::Response)
-    } else {
-        Ok("{}".to_string())
+    match post_release::handle_post_release_with_fs(
+        payload, cfg, token, client, read_file, list_dir,
+    )? {
+        Some(release) => encode_protocol_response(&release),
+        None => encode_protocol_response(&serde_json::json!({})),
     }
+}
+
+fn encode_protocol_response<T: serde::Serialize>(value: &T) -> Result<String, PluginError> {
+    let mut encoded = serde_json::to_value(value).map_err(PluginError::Response)?;
+    if let Some(map) = encoded.as_object_mut() {
+        map.insert(
+            "protocol".to_string(),
+            serde_json::Value::String(PROTOCOL_VERSION.to_string()),
+        );
+    }
+    serde_json::to_string(&encoded).map_err(PluginError::Response)
 }
 
 /// The plugin's single exported Extism entry point for `wasm32-wasip1`.
@@ -107,9 +155,14 @@ pub fn invoke(input: String) -> FnResult<String> {
 
     let env_lookup = |key: &str| -> Option<String> { extism_pdk::config::get(key).ok().flatten() };
 
-    invoke_with(&input, token.as_deref(), &client, env_lookup, |p| {
-        std::fs::read(p)
-    })
+    invoke_with_fs(
+        &input,
+        token.as_deref(),
+        &client,
+        env_lookup,
+        |p| std::fs::read(p),
+        assets::list_directory_entries,
+    )
     .map_err(Into::into)
 }
 
@@ -119,8 +172,56 @@ mod tests {
     use client::MockGitHubClient;
 
     #[test]
+    fn rejects_missing_protocol_field() {
+        let envelope = r#"{
+            "capability": "lifecycle.v1",
+            "operation": "on_pre_bump",
+            "payload": {}
+        }"#;
+
+        let mock = MockGitHubClient::new();
+        let err = invoke_with(
+            envelope,
+            Some("token"),
+            &mock,
+            |_| None,
+            |_| Err(std::io::Error::new(std::io::ErrorKind::NotFound, "err")),
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, PluginError::Envelope(_)));
+    }
+
+    #[test]
+    fn rejects_unsupported_protocol_version() {
+        let envelope = r#"{
+            "protocol": "2",
+            "capability": "lifecycle.v1",
+            "operation": "on_pre_bump",
+            "payload": {}
+        }"#;
+
+        let mock = MockGitHubClient::new();
+        let err = invoke_with(
+            envelope,
+            Some("token"),
+            &mock,
+            |_| None,
+            |_| Err(std::io::Error::new(std::io::ErrorKind::NotFound, "err")),
+        )
+        .unwrap_err();
+
+        assert!(matches!(
+            err,
+            PluginError::UnsupportedProtocol { ref received, ref expected }
+                if received == "2" && expected == "1"
+        ));
+    }
+
+    #[test]
     fn rejects_unsupported_capability() {
         let envelope = r#"{
+            "protocol": "1",
             "capability": "manifest.v1",
             "operation": "read",
             "payload": {}
@@ -142,6 +243,7 @@ mod tests {
     #[test]
     fn rejects_unsupported_operation() {
         let envelope = r#"{
+            "protocol": "1",
             "capability": "lifecycle.v1",
             "operation": "read",
             "payload": {}
@@ -163,6 +265,7 @@ mod tests {
     #[test]
     fn dispatches_pre_bump_successfully() {
         let envelope = r#"{
+            "protocol": "1",
             "capability": "lifecycle.v1",
             "operation": "on_pre_bump",
             "payload": {
@@ -188,7 +291,9 @@ mod tests {
         })
         .unwrap();
 
-        let resp: cutver_pdk::PreBumpResponse = serde_json::from_str(&response_json).unwrap();
+        let raw: serde_json::Value = serde_json::from_str(&response_json).unwrap();
+        assert_eq!(raw["protocol"], "1");
+        let resp: cutver_pdk::PreBumpResponse = serde_json::from_value(raw).unwrap();
         assert!(resp.allow);
         assert_eq!(resp.reason, None);
     }
@@ -196,6 +301,7 @@ mod tests {
     #[test]
     fn dispatches_post_release_successfully() {
         let envelope = r#"{
+            "protocol": "1",
             "capability": "lifecycle.v1",
             "operation": "on_post_release",
             "payload": {
@@ -221,7 +327,9 @@ mod tests {
         })
         .unwrap();
 
-        let resp: types::ReleaseResponse = serde_json::from_str(&response_json).unwrap();
+        let raw: serde_json::Value = serde_json::from_str(&response_json).unwrap();
+        assert_eq!(raw["protocol"], "1");
+        let resp: types::ReleaseResponse = serde_json::from_value(raw).unwrap();
         assert_eq!(resp.tag_name, "v0.2.0");
         assert_eq!(mock.created_releases.lock().unwrap().len(), 1);
     }

@@ -1,10 +1,11 @@
 use cutver_pdk::PreBumpResponse;
+use github_publish::assets::AssetEntry;
 use github_publish::client::MockGitHubClient;
 use github_publish::error::PluginError;
-use github_publish::invoke_with;
 use github_publish::types::ReleaseResponse;
+use github_publish::{invoke_with, invoke_with_fs};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[test]
 fn end_to_end_pre_bump_and_post_release_lifecycle() {
@@ -21,6 +22,7 @@ fn end_to_end_pre_bump_and_post_release_lifecycle() {
 
     // 1. Phase 1: Pre-bump preflight check
     let pre_bump_envelope = r#"{
+        "protocol": "1",
         "capability": "lifecycle.v1",
         "operation": "on_pre_bump",
         "payload": {
@@ -66,6 +68,7 @@ fn end_to_end_pre_bump_and_post_release_lifecycle() {
     let rendered_notes = "## v0.2.0\n\n### Features\n- Added official github-publish plugin (#50)\n- Sandboxed asset upload with automatic checksums\n\n### Bug Fixes\n- Fixed preflight verification on Windows MSVC";
 
     let post_release_envelope = serde_json::json!({
+        "protocol": "1",
         "capability": "lifecycle.v1",
         "operation": "on_post_release",
         "payload": {
@@ -138,6 +141,7 @@ fn pre_bump_collision_stops_release() {
     envs.insert("GITHUB_REPOSITORY".to_string(), "cutver/cutver".to_string());
 
     let pre_bump_envelope = r#"{
+        "protocol": "1",
         "capability": "lifecycle.v1",
         "operation": "on_pre_bump",
         "payload": {
@@ -171,6 +175,7 @@ fn dry_run_skips_mutating_api_calls() {
     envs.insert("GITHUB_REPOSITORY".to_string(), "cutver/cutver".to_string());
 
     let post_release_envelope = r#"{
+        "protocol": "1",
         "capability": "lifecycle.v1",
         "operation": "on_post_release",
         "payload": {
@@ -191,7 +196,8 @@ fn dry_run_skips_mutating_api_calls() {
     )
     .unwrap();
 
-    assert_eq!(res_str, "{}");
+    let parsed: serde_json::Value = serde_json::from_str(&res_str).unwrap();
+    assert_eq!(parsed, serde_json::json!({ "protocol": "1" }));
     assert_eq!(mock.created_releases.lock().unwrap().len(), 0);
     assert_eq!(mock.uploaded_assets.lock().unwrap().len(), 0);
 }
@@ -205,6 +211,7 @@ fn broken_plugin_config_aborts_before_any_api_call() {
     envs.insert("GITHUB_REPOSITORY".to_string(), "cutver/cutver".to_string());
 
     let envelope = serde_json::json!({
+        "protocol": "1",
         "capability": "lifecycle.v1",
         "operation": "on_post_release",
         "payload": {
@@ -257,6 +264,7 @@ fn broken_plugin_config_aborts_pre_bump_before_any_api_call() {
     envs.insert("GITHUB_REPOSITORY".to_string(), "cutver/cutver".to_string());
 
     let envelope = serde_json::json!({
+        "protocol": "1",
         "capability": "lifecycle.v1",
         "operation": "on_pre_bump",
         "payload": {
@@ -298,4 +306,74 @@ fn broken_plugin_config_aborts_pre_bump_before_any_api_call() {
     );
     assert_eq!(mock.created_releases.lock().unwrap().len(), 0);
     assert_eq!(mock.uploaded_assets.lock().unwrap().len(), 0);
+}
+
+#[test]
+fn expands_asset_globs_and_uploads_deterministic_checksums() {
+    let mock = MockGitHubClient::new();
+    let mut envs = HashMap::new();
+    envs.insert("GITHUB_REPOSITORY".to_string(), "cutver/cutver".to_string());
+
+    let envelope = serde_json::json!({
+        "protocol": "1",
+        "capability": "lifecycle.v1",
+        "operation": "on_post_release",
+        "payload": {
+            "root_dir": ".",
+            "version": "0.3.0",
+            "tag_name": "v0.3.0",
+            "commit_sha": "abc1234567890",
+            "dry_run": false,
+            "notes": "## v0.3.0\n\n- Added asset globs"
+        }
+    })
+    .to_string();
+
+    let read_file = |path: &Path| -> Result<Vec<u8>, std::io::Error> {
+        let name = path.to_string_lossy();
+        if name.ends_with("cutver.toml") {
+            return Ok(
+                b"[plugins.github-publish.config]\nassets = [\"dist/*.tar.gz\", \"dist/*.zip\"]\n"
+                    .to_vec(),
+            );
+        }
+        Ok(format!("bytes:{name}").into_bytes())
+    };
+
+    let list_dir = |dir: &Path| -> Result<Vec<AssetEntry>, std::io::Error> {
+        if dir.to_string_lossy().replace('\\', "/") == "./dist" {
+            return Ok(vec![
+                AssetEntry {
+                    path: PathBuf::from("./dist/linux.tar.gz"),
+                    is_dir: false,
+                },
+                AssetEntry {
+                    path: PathBuf::from("./dist/windows.zip"),
+                    is_dir: false,
+                },
+                AssetEntry {
+                    path: PathBuf::from("./dist/ignore.txt"),
+                    is_dir: false,
+                },
+            ]);
+        }
+        Err(std::io::Error::new(std::io::ErrorKind::NotFound, "missing"))
+    };
+
+    invoke_with_fs(
+        &envelope,
+        Some("gho_test_token_123"),
+        &mock,
+        |k| envs.get(k).cloned(),
+        read_file,
+        list_dir,
+    )
+    .unwrap();
+
+    let uploaded = mock.uploaded_assets.lock().unwrap();
+    let names: Vec<&str> = uploaded.iter().map(|item| item.1.as_str()).collect();
+    assert_eq!(names, vec!["linux.tar.gz", "windows.zip", "checksums.txt"]);
+    let checksums = String::from_utf8(uploaded[2].2.clone()).unwrap();
+    assert!(checksums.contains("linux.tar.gz"));
+    assert!(checksums.contains("windows.zip"));
 }
