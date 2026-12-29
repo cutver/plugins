@@ -58,11 +58,48 @@ pub struct CreateReleaseRequest {
     pub discussion_category_name: Option<String>,
 }
 
+/// Request body for updating a GitHub Release (`PATCH /repos/{owner}/{repo}/releases/{release_id}`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateReleaseRequest {
+    /// Updated tag name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tag_name: Option<String>,
+    /// Updated target commitish.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_commitish: Option<String>,
+    /// Updated release title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Updated release body markdown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    /// Updated draft flag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft: Option<bool>,
+    /// Updated prerelease flag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prerelease: Option<bool>,
+    /// Updated `make_latest` control.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub make_latest: Option<MakeLatest>,
+}
+
 /// Minimal metadata for an asset already attached to a GitHub Release.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReleaseAssetInfo {
     pub id: u64,
     pub name: String,
+    #[serde(default)]
+    pub browser_download_url: Option<String>,
+}
+
+/// Metadata returned by GitHub when uploading a release asset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadedAssetResponse {
+    pub id: u64,
+    pub name: String,
+    #[serde(default)]
+    pub browser_download_url: Option<String>,
 }
 
 /// Relevant fields returned by GitHub when a release is created or fetched.
@@ -70,6 +107,14 @@ pub struct ReleaseAssetInfo {
 pub struct ReleaseResponse {
     pub id: u64,
     pub tag_name: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub body: Option<String>,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default)]
+    pub prerelease: bool,
     pub html_url: String,
     pub upload_url: String,
     #[serde(default)]

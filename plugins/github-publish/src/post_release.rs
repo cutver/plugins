@@ -134,7 +134,7 @@ fn ensure_release<C: GitHubClient + ?Sized>(
     }
 }
 
-fn validate_credentials(
+pub(crate) fn validate_credentials(
     config: &PublishConfig,
     token: Option<&str>,
 ) -> Result<Repository, PluginError> {

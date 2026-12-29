@@ -1,0 +1,24 @@
+# Official Cutver plugin: publishes releases and assets to Gitea, Forgejo, and Codeberg.
+# Supports preflight token/API/tag validation in `on_pre_bump`, release creation and
+# asset upload in `on_post_release`, and full `forge.v1` operations (`upsert_release`,
+# `sync_notes`, `upload_asset`).
+[package]
+name = "gitea-publish"
+version = "0.1.0"
+description = "Cutver plugin that publishes releases and assets to Gitea, Forgejo, and Codeberg."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cutver-pdk = "0.3.0"
+extism-pdk = { version = "1.4.1", default-features = false, features = ["http"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+thiserror = "2"
+sha2 = "0.10"

@@ -1,13 +1,46 @@
-//! Pre-bump validation handler (`on_pre_bump` lifecycle event).
+//! Preflight validation handlers (`on_pre_bump`, `on_pre_publish`, `on_pre_promote`).
 
 use crate::client::GitHubClient;
 use crate::error::PluginError;
 use crate::types::{PublishConfig, Repository};
-use cutver_pdk::{PreBumpPayload, PreBumpResponse};
+use cutver_pdk::{PreBumpPayload, PreBumpResponse, PrePromotePayload, PrePublishPayload};
 
 /// Validates GitHub credentials, repository access, and tag uniqueness before any file mutations.
 pub fn handle_pre_bump<C: GitHubClient + ?Sized>(
     payload: &PreBumpPayload,
+    config: &PublishConfig,
+    token: Option<&str>,
+    client: &C,
+) -> Result<PreBumpResponse, PluginError> {
+    run_preflight(&payload.tag_name, true, config, token, client)
+}
+
+/// Validates GitHub credentials and repository access before publishing.
+///
+/// Intentionally skips remote tag collision checks because `cutver release publish --resume`
+/// invokes `on_pre_publish` after the tag may already exist on the remote.
+pub fn handle_pre_publish<C: GitHubClient + ?Sized>(
+    payload: &PrePublishPayload,
+    config: &PublishConfig,
+    token: Option<&str>,
+    client: &C,
+) -> Result<PreBumpResponse, PluginError> {
+    run_preflight(&payload.tag_name, false, config, token, client)
+}
+
+/// Validates GitHub credentials, repository access, and tag uniqueness before promotion.
+pub fn handle_pre_promote<C: GitHubClient + ?Sized>(
+    payload: &PrePromotePayload,
+    config: &PublishConfig,
+    token: Option<&str>,
+    client: &C,
+) -> Result<PreBumpResponse, PluginError> {
+    run_preflight(&payload.tag_name, true, config, token, client)
+}
+
+fn run_preflight<C: GitHubClient + ?Sized>(
+    tag_name: &str,
+    check_tag_collision: bool,
     config: &PublishConfig,
     token: Option<&str>,
     client: &C,
@@ -60,28 +93,28 @@ pub fn handle_pre_bump<C: GitHubClient + ?Sized>(
         });
     }
 
-    // 4. Preflight tag collision check
-    match client.tag_exists(&repo, &payload.tag_name) {
-        Ok(true) => {
-            return Ok(PreBumpResponse {
-                allow: false,
-                reason: Some(format!(
-                    "Release tag `{}` already exists on remote repository `{}`; bump aborted to prevent collision",
-                    payload.tag_name,
-                    repo.as_slug()
-                )),
-            });
-        }
-        Ok(false) => {}
-        Err(err) => {
-            return Ok(PreBumpResponse {
-                allow: false,
-                reason: Some(format!(
-                    "Failed to verify remote tag `{}` in `{}`: {err}",
-                    payload.tag_name,
-                    repo.as_slug()
-                )),
-            });
+    // 4. Preflight tag collision check (skipped on resume-safe `on_pre_publish`)
+    if check_tag_collision {
+        match client.tag_exists(&repo, tag_name) {
+            Ok(true) => {
+                return Ok(PreBumpResponse {
+                    allow: false,
+                    reason: Some(format!(
+                        "Release tag `{tag_name}` already exists on remote repository `{}`; bump aborted to prevent collision",
+                        repo.as_slug()
+                    )),
+                });
+            }
+            Ok(false) => {}
+            Err(err) => {
+                return Ok(PreBumpResponse {
+                    allow: false,
+                    reason: Some(format!(
+                        "Failed to verify remote tag `{tag_name}` in `{}`: {err}",
+                        repo.as_slug()
+                    )),
+                });
+            }
         }
     }
 
@@ -199,5 +232,77 @@ mod tests {
         let res = handle_pre_bump(&payload, &config, Some("token_123"), &mock).unwrap();
         assert!(res.allow);
         assert_eq!(res.reason, None);
+    }
+
+    #[test]
+    fn pre_publish_allows_existing_remote_tag_and_rejects_bad_auth_or_access() {
+        let payload = PrePublishPayload {
+            root_dir: ".".to_string(),
+            version: "1.3.0".to_string(),
+            tag_name: "v1.3.0".to_string(),
+            commit_sha: "4f2c1ab8".to_string(),
+            dry_run: false,
+            package: None,
+            channel: Some("stable".to_string()),
+        };
+        let config = sample_config(Some("cutver/plugins"));
+        let mock_with_tag = MockGitHubClient::new().with_tag("v1.3.0");
+
+        let allowed =
+            handle_pre_publish(&payload, &config, Some("token_123"), &mock_with_tag).unwrap();
+        assert!(allowed.allow);
+        assert_eq!(allowed.reason, None);
+
+        let missing_token = handle_pre_publish(&payload, &config, None, &mock_with_tag).unwrap();
+        assert!(!missing_token.allow);
+        assert!(
+            missing_token
+                .reason
+                .unwrap()
+                .contains("Missing GitHub token")
+        );
+
+        let mut denied_mock = MockGitHubClient::new().with_tag("v1.3.0");
+        denied_mock.allow_access = false;
+        let denied =
+            handle_pre_publish(&payload, &config, Some("token_123"), &denied_mock).unwrap();
+        assert!(!denied.allow);
+        assert!(
+            denied
+                .reason
+                .unwrap()
+                .contains("Repository access check failed")
+        );
+    }
+
+    #[test]
+    fn pre_promote_checks_tag_collision() {
+        let payload = PrePromotePayload {
+            root_dir: ".".to_string(),
+            current_version: "1.3.0-rc.1".to_string(),
+            next_version: "1.3.0".to_string(),
+            tag_name: "v1.3.0".to_string(),
+            channel: "stable".to_string(),
+            dry_run: false,
+            package: None,
+        };
+        let config = sample_config(Some("cutver/plugins"));
+
+        let ok_mock = MockGitHubClient::new();
+        assert!(
+            handle_pre_promote(&payload, &config, Some("token_123"), &ok_mock)
+                .unwrap()
+                .allow
+        );
+
+        let tag_mock = MockGitHubClient::new().with_tag("v1.3.0");
+        let rejected = handle_pre_promote(&payload, &config, Some("token_123"), &tag_mock).unwrap();
+        assert!(!rejected.allow);
+        assert!(
+            rejected
+                .reason
+                .unwrap()
+                .contains("already exists on remote repository")
+        );
     }
 }

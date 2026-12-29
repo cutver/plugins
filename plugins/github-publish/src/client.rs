@@ -1,7 +1,10 @@
 //! GitHub API client trait and Extism WASM HTTP adapter.
 
 use crate::error::PluginError;
-use crate::types::{AssetFile, CreateReleaseRequest, ReleaseResponse, Repository};
+use crate::types::{
+    AssetFile, CreateReleaseRequest, ReleaseResponse, Repository, UpdateReleaseRequest,
+    UploadedAssetResponse,
+};
 
 pub use crate::http_contract::clean_upload_url;
 
@@ -26,6 +29,24 @@ pub trait GitHubClient {
         repo: &Repository,
         req: &CreateReleaseRequest,
     ) -> Result<ReleaseResponse, PluginError>;
+
+    /// Updates an existing release in the repository.
+    fn update_release(
+        &self,
+        repo: &Repository,
+        release_id: u64,
+        req: &UpdateReleaseRequest,
+    ) -> Result<ReleaseResponse, PluginError>;
+
+    /// Deletes a release asset by ID (treats HTTP 404 as already removed).
+    fn delete_asset(&self, repo: &Repository, asset_id: u64) -> Result<(), PluginError>;
+
+    /// Uploads an asset file to a release's upload URL and returns its metadata.
+    fn upload_asset_returning(
+        &self,
+        upload_url_template: &str,
+        asset: &AssetFile,
+    ) -> Result<UploadedAssetResponse, PluginError>;
 
     /// Uploads an asset file to a release's asset upload URL.
     fn upload_asset(&self, upload_url_template: &str, asset: &AssetFile)
@@ -187,11 +208,57 @@ impl GitHubClient for ExtismGitHubClient {
         })
     }
 
-    fn upload_asset(
+    fn update_release(
+        &self,
+        repo: &Repository,
+        release_id: u64,
+        release_req: &UpdateReleaseRequest,
+    ) -> Result<ReleaseResponse, PluginError> {
+        let url = format!(
+            "{}/repos/{}/releases/{release_id}",
+            self.api_base,
+            repo.as_slug()
+        );
+        let body_json = serde_json::to_string(release_req).map_err(PluginError::Response)?;
+        let req = self
+            .build_request("PATCH", &url)
+            .with_header("Content-Type", "application/json");
+
+        let res = extism_pdk::http::request::<&str>(&req, Some(&body_json)).map_err(|err| {
+            PluginError::Http {
+                url: url.clone(),
+                reason: err.to_string(),
+            }
+        })?;
+        let status = res.status_code();
+        if status != 200 {
+            return Err(api_error(status, url, &res.body()));
+        }
+        serde_json::from_slice(&res.body()).map_err(|err| PluginError::GitHubApi {
+            status,
+            endpoint: url,
+            message: format!("Failed to parse release response JSON: {err}"),
+        })
+    }
+
+    fn delete_asset(&self, repo: &Repository, asset_id: u64) -> Result<(), PluginError> {
+        let url = format!(
+            "{}/repos/{}/releases/assets/{asset_id}",
+            self.api_base,
+            repo.as_slug()
+        );
+        let res = self.send_empty("DELETE", &url)?;
+        match res.status_code() {
+            200 | 204 | 404 => Ok(()),
+            status => Err(api_error(status, url, &res.body())),
+        }
+    }
+
+    fn upload_asset_returning(
         &self,
         upload_url_template: &str,
         asset: &AssetFile,
-    ) -> Result<(), PluginError> {
+    ) -> Result<UploadedAssetResponse, PluginError> {
         let base_url = clean_upload_url(upload_url_template);
         let encoded_name = crate::http_contract::percent_encode_query_value(&asset.filename);
         let url = format!("{base_url}?name={encoded_name}");
@@ -209,7 +276,20 @@ impl GitHubClient for ExtismGitHubClient {
         if status != 200 && status != 201 {
             return Err(api_error(status, url, &res.body()));
         }
-        Ok(())
+        serde_json::from_slice(&res.body()).map_err(|err| PluginError::GitHubApi {
+            status,
+            endpoint: url,
+            message: format!("Failed to parse uploaded asset response JSON: {err}"),
+        })
+    }
+
+    fn upload_asset(
+        &self,
+        upload_url_template: &str,
+        asset: &AssetFile,
+    ) -> Result<(), PluginError> {
+        self.upload_asset_returning(upload_url_template, asset)
+            .map(|_| ())
     }
 }
 
@@ -221,6 +301,8 @@ pub struct MockGitHubClient {
     pub existing_tags: std::collections::HashSet<String>,
     pub existing_releases: std::sync::Mutex<Vec<ReleaseResponse>>,
     pub created_releases: std::sync::Mutex<Vec<(String, CreateReleaseRequest)>>,
+    pub updated_releases: std::sync::Mutex<Vec<(String, u64, UpdateReleaseRequest)>>,
+    pub deleted_assets: std::sync::Mutex<Vec<(String, u64)>>,
     pub uploaded_assets: std::sync::Mutex<Vec<(String, String, Vec<u8>)>>,
     pub fail_create_with_422: bool,
     pub next_release_id: std::sync::atomic::AtomicU64,
@@ -234,6 +316,8 @@ impl MockGitHubClient {
             existing_tags: std::collections::HashSet::new(),
             existing_releases: std::sync::Mutex::new(Vec::new()),
             created_releases: std::sync::Mutex::new(Vec::new()),
+            updated_releases: std::sync::Mutex::new(Vec::new()),
+            deleted_assets: std::sync::Mutex::new(Vec::new()),
             uploaded_assets: std::sync::Mutex::new(Vec::new()),
             fail_create_with_422: false,
             next_release_id: std::sync::atomic::AtomicU64::new(1),
@@ -300,6 +384,10 @@ impl GitHubClient for MockGitHubClient {
         let created = ReleaseResponse {
             id,
             tag_name: req.tag_name.clone(),
+            name: Some(req.name.clone()),
+            body: Some(req.body.clone()),
+            draft: req.draft,
+            prerelease: req.prerelease,
             html_url: format!(
                 "https://github.com/{}/releases/tag/{}",
                 repo.as_slug(),
@@ -316,11 +404,65 @@ impl GitHubClient for MockGitHubClient {
         Ok(created)
     }
 
-    fn upload_asset(
+    fn update_release(
+        &self,
+        repo: &Repository,
+        release_id: u64,
+        req: &UpdateReleaseRequest,
+    ) -> Result<ReleaseResponse, PluginError> {
+        let updated = {
+            let mut releases = self.existing_releases.lock().unwrap();
+            let Some(release) = releases.iter_mut().find(|item| item.id == release_id) else {
+                return Err(PluginError::GitHubApi {
+                    status: 404,
+                    endpoint: format!(
+                        "https://api.github.com/repos/{}/releases/{release_id}",
+                        repo.as_slug()
+                    ),
+                    message: "Not Found".to_string(),
+                });
+            };
+            if let Some(tag_name) = &req.tag_name {
+                release.tag_name = tag_name.clone();
+            }
+            if let Some(name) = &req.name {
+                release.name = Some(name.clone());
+            }
+            if let Some(body) = &req.body {
+                release.body = Some(body.clone());
+            }
+            if let Some(draft) = req.draft {
+                release.draft = draft;
+            }
+            if let Some(prerelease) = req.prerelease {
+                release.prerelease = prerelease;
+            }
+            release.clone()
+        };
+        self.updated_releases
+            .lock()
+            .unwrap()
+            .push((repo.as_slug(), release_id, req.clone()));
+        Ok(updated)
+    }
+
+    fn delete_asset(&self, repo: &Repository, asset_id: u64) -> Result<(), PluginError> {
+        self.deleted_assets
+            .lock()
+            .unwrap()
+            .push((repo.as_slug(), asset_id));
+        let mut releases = self.existing_releases.lock().unwrap();
+        for release in releases.iter_mut() {
+            release.assets.retain(|asset| asset.id != asset_id);
+        }
+        Ok(())
+    }
+
+    fn upload_asset_returning(
         &self,
         upload_url_template: &str,
         asset: &AssetFile,
-    ) -> Result<(), PluginError> {
+    ) -> Result<UploadedAssetResponse, PluginError> {
         self.uploaded_assets.lock().unwrap().push((
             upload_url_template.to_string(),
             asset.filename.clone(),
@@ -331,13 +473,39 @@ impl GitHubClient for MockGitHubClient {
             .iter_mut()
             .find(|item| item.upload_url == upload_url_template)
         {
-            let id = (release.assets.len() as u64) + 1;
+            let id = release.assets.iter().map(|item| item.id).max().unwrap_or(0) + 1;
+            let browser_download_url = Some(format!(
+                "{}/{}",
+                release
+                    .html_url
+                    .replace("/releases/tag/", "/releases/download/"),
+                asset.filename
+            ));
             release.assets.push(crate::types::ReleaseAssetInfo {
                 id,
                 name: asset.filename.clone(),
+                browser_download_url: browser_download_url.clone(),
+            });
+            return Ok(UploadedAssetResponse {
+                id,
+                name: asset.filename.clone(),
+                browser_download_url,
             });
         }
-        Ok(())
+        Ok(UploadedAssetResponse {
+            id: 1,
+            name: asset.filename.clone(),
+            browser_download_url: None,
+        })
+    }
+
+    fn upload_asset(
+        &self,
+        upload_url_template: &str,
+        asset: &AssetFile,
+    ) -> Result<(), PluginError> {
+        self.upload_asset_returning(upload_url_template, asset)
+            .map(|_| ())
     }
 }
 

@@ -98,6 +98,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cutver-pdk"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33a773b17b86a3705f1172f96033e6179b11075fcb929b00146689cfa7abc74c"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -196,10 +206,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "github-publish"
-version = "0.3.1"
+name = "gitea-publish"
+version = "0.1.0"
 dependencies = [
- "cutver-pdk 0.2.0",
+ "cutver-pdk 0.3.0",
+ "extism-pdk",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
+name = "github-publish"
+version = "0.4.0"
+dependencies = [
+ "cutver-pdk 0.3.0",
  "extism-pdk",
  "serde",
  "serde_json",
@@ -217,6 +240,19 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "gitlab-publish"
+version = "0.1.0"
+dependencies = [
+ "cutver-pdk 0.3.0",
+ "extism-pdk",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "toml",
 ]
 
 [[package]]
@@ -595,6 +631,18 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "webhook-notify"
+version = "0.1.0"
+dependencies = [
+ "cutver-pdk 0.3.0",
+ "extism-pdk",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "toml",
+]
 
 [[package]]
 name = "winnow"

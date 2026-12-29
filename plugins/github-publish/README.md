@@ -9,8 +9,16 @@ Built on the sandboxed `wasm32-wasip1` runtime via Extism and `cutver-pdk`.
   - Validates `GITHUB_TOKEN` presence and repository reachability (`GET /repos/{owner}/{repo}` returning HTTP `200`).
   - Checks if the release tag (`v{version}`) already exists on GitHub to prevent duplicate tags or failed releases after local mutations.
   - Refuses to run when the plugin configuration is unreadable, malformed or carries an unknown key (`src/config.rs`), so nothing is mutated on the strength of a typo.
-- **Protocol v1 Contract (`cutver-pdk` 0.2.0)**:
+- **Protocol v1 Contract (`cutver-pdk` 0.3.0)**:
   - Rejects envelopes missing `protocol` or declaring a version other than `"1"`, and echoes `"protocol": "1"` on every JSON response.
+  - Supports both `lifecycle.v1` (`on_pre_bump`, `on_pre_publish`, `on_pre_promote`, `on_post_release`) and `forge.v1` (`upsert_release`, `sync_notes`, `upload_asset`).
+- **Two-Phase & Promotion Preflight (`on_pre_publish`, `on_pre_promote`)**:
+  - `on_pre_publish`: resume-safe token and repository access check executed before tagging/pushing during `cutver release publish` (including two-phase `bump --defer-publish` -> `publish`). It intentionally skips remote tag collision checks so `--resume` succeeds after a tag has already been pushed.
+  - `on_pre_promote`: validates token, repository access, and remote tag uniqueness before writing promotion changes.
+- **Forge Capability (`forge.v1`)**:
+  - `upsert_release`: creates a GitHub release when missing or patches only changed metadata (`name`, `body`, `draft`, `prerelease`) on an existing release; supports `dry_run` without mutating GitHub.
+  - `sync_notes`: updates an existing release's notes when content differs after CRLF-to-LF normalization; reports `changed = false` when already in sync and fails with `ReleaseNotFound` if the tag has no release.
+  - `upload_asset`: reads a workspace-relative or absolute asset path (rejecting empty paths and `..` traversal), verifies an optional SHA-256 digest before hitting GitHub, and handles conflicts via `replace` (delete then upload) or `skip`.
 - **Release Notes from the Host (`on_post_release`)**:
   - Publishes the `notes` entry Cutver rendered from the project's changelog template, verbatim and heading included. The plugin never re-reads the working tree, so what the changelog says is exactly what the release says.
   - Fails closed with an explicit error when the host supplies no entry, instead of inventing a placeholder body. Cutver only renders an entry when `cutver.toml` declares `[changelog] path`.
@@ -34,10 +42,10 @@ Add the plugin to `cutver.toml`:
 ```toml
 [plugins.github-publish]
 runtime = "wasm"
-source = "https://github.com/cutver/plugins/releases/download/github-publish-v0.3.1/github-publish.wasm"
+source = "https://github.com/cutver/plugins/releases/download/github-publish-v0.4.0/github-publish.wasm"
 hash = "sha256:<sha256_digest>"
-capabilities = ["lifecycle.v1"]
-events = ["on_pre_bump", "on_post_release"]
+capabilities = ["lifecycle.v1", "forge.v1"]
+events = ["on_pre_bump", "on_pre_publish", "on_pre_promote", "on_post_release"]
 
 [plugins.github-publish.permissions]
 network = ["api.github.com", "uploads.github.com"]
@@ -126,6 +134,16 @@ The plugin can also read configuration from standard CI environment variables de
 | `GITHUB_PUBLISH_DRAFT` | Set to `"true"` or `"false"`. |
 | `GITHUB_PUBLISH_MAKE_LATEST` | Set to `"true"`, `"false"`, or `"legacy"` (invalid values fail closed). |
 | `GITHUB_PUBLISH_TITLE` | Release title template. |
+
+---
+
+### Syncing release notes (`forge.v1`)
+
+With `forge.v1` declared under `capabilities`, Cutver can synchronize rendered or edited release notes directly onto an existing GitHub release:
+
+```bash
+cutver release notes-sync --tag v1.3.0 --notes-file .github/releases/v1.3.0.md
+```
 
 ---
 

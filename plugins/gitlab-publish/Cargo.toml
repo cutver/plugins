@@ -1,0 +1,25 @@
+# Official Cutver plugin: publishes releases and assets to GitLab.
+# Supports preflight credential and tag collision validation in `on_pre_bump`,
+# release creation and Generic Package Registry asset publishing in
+# `on_post_release`, and full `forge.v1` operations for GitLab.com and
+# self-hosted GitLab instances.
+[package]
+name = "gitlab-publish"
+version = "0.1.0"
+description = "Cutver plugin that publishes releases and assets to GitLab."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cutver-pdk = "0.3.0"
+extism-pdk = { version = "1.4.1", default-features = false, features = ["http"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+thiserror = "2"
+sha2 = "0.10"

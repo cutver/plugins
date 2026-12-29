@@ -102,7 +102,7 @@ where
     Ok(ordered)
 }
 
-fn normalize_pattern(raw: &str) -> Result<String, PluginError> {
+pub(crate) fn normalize_pattern(raw: &str) -> Result<String, PluginError> {
     let normalized = raw.trim().replace('\\', "/");
     if normalized.is_empty() {
         return Err(PluginError::AssetGlobInvalid {
