@@ -5,6 +5,9 @@ resolver = "2"
 members = [
     "plugins/github-releases",
     "plugins/github-publish",
+    "plugins/helm-chart",
+    "plugins/calver",
+    "plugins/keepachangelog",
 ]
 
 # Shared metadata every plugin crate inherits via `workspace = true`.
