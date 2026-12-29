@@ -12,6 +12,9 @@ a GitHub Release.
 | --- | --- | --- |
 | `github-releases` | `changelog.v1` | Available, v0.1.0 |
 | `github-publish` | `lifecycle.v1` | Available, v0.3.1 |
+| `helm-chart` | `manifest.v1` | Available, v0.1.0 |
+| `calver` | `versioning.v1` | Available, v0.1.0 |
+| `keepachangelog` | `changelog.v1` | Available, v0.1.0 |
 
 The list grows as plugins ship. A plugin declares exactly the capabilities it
 implements, so Cutver can route work without hardcoding plugin names.
@@ -27,6 +30,7 @@ operation Cutver calls and the data it passes.
 | `manifest.v1` | `read`, `write` | Read or update a project manifest format. |
 | `lifecycle.v1` | hooks | Run transactional work around bump and release. |
 | `versioning.v1` | `compute` | Derive a version with a custom scheme. |
+| `forge.v1` | `upsert_release`, `sync_notes`, `upload_asset` | Synchronize releases, notes, and assets on a forge. |
 
 ### Example: notes from `github-releases`
 

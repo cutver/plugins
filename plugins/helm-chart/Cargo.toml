@@ -1,0 +1,18 @@
+[package]
+name = "helm-chart"
+version = "0.1.0"
+description = "Cutver manifest.v1 plugin for Helm Chart.yaml with appVersion sync."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cutver-pdk = "0.2.0"
+extism-pdk = { version = "1.4.1", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
