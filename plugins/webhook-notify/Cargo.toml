@@ -1,0 +1,21 @@
+# Official Cutver plugin: dispatches release lifecycle notifications to Slack,
+# Discord, or generic JSON webhooks.
+[package]
+name = "webhook-notify"
+version = "0.1.0"
+description = "Cutver plugin that dispatches release lifecycle notifications to Slack, Discord, or generic JSON webhooks."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cutver-pdk = "0.3.0"
+extism-pdk = { version = "1.4.1", default-features = false, features = ["http"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+thiserror = "2"

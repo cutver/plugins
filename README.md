@@ -11,7 +11,10 @@ a GitHub Release.
 | Plugin | Capability | Status |
 | --- | --- | --- |
 | `github-releases` | `changelog.v1` | Available, v0.1.0 |
-| `github-publish` | `lifecycle.v1` | Available, v0.3.1 |
+| `github-publish` | `lifecycle.v1`, `forge.v1` | Available, v0.4.0 |
+| `gitlab-publish` | `lifecycle.v1`, `forge.v1` | Available, v0.1.0 |
+| `gitea-publish` | `lifecycle.v1`, `forge.v1` | Available, v0.1.0 |
+| `webhook-notify` | `lifecycle.v1` | Available, v0.1.0 |
 | `helm-chart` | `manifest.v1` | Available, v0.1.0 |
 | `calver` | `versioning.v1` | Available, v0.1.0 |
 | `keepachangelog` | `changelog.v1` | Available, v0.1.0 |
@@ -68,9 +71,9 @@ from the workspace `cutver.toml`, so that file has to be granted in `filesystem`
 ```toml
 [plugins.github-publish]
 runtime = "wasm"
-source = "https://github.com/cutver/plugins/releases/download/github-publish-v0.3.1/github-publish.wasm"
+source = "https://github.com/cutver/plugins/releases/download/github-publish-v0.4.0/github-publish.wasm"
 hash = "sha256:<digest>"
-capabilities = ["lifecycle.v1"]
+capabilities = ["lifecycle.v1", "forge.v1"]
 events = ["on_pre_bump", "on_post_release"]
 
 [plugins.github-publish.permissions]

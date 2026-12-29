@@ -193,6 +193,10 @@ fn resumes_existing_release_on_422_and_skips_uploaded_assets() {
     let existing = ReleaseResponse {
         id: 77,
         tag_name: "v0.2.0".to_string(),
+        name: Some("v0.2.0".to_string()),
+        body: Some(RENDERED_NOTES.to_string()),
+        draft: false,
+        prerelease: false,
         html_url: "https://github.com/cutver/plugins/releases/tag/v0.2.0".to_string(),
         upload_url:
             "https://uploads.github.com/repos/cutver/plugins/releases/77/assets{?name,label}"
@@ -200,6 +204,9 @@ fn resumes_existing_release_on_422_and_skips_uploaded_assets() {
         assets: vec![ReleaseAssetInfo {
             id: 1,
             name: "a.tar.gz".to_string(),
+            browser_download_url: Some(
+                "https://github.com/cutver/plugins/releases/download/v0.2.0/a.tar.gz".to_string(),
+            ),
         }],
     };
     let mut mock = MockGitHubClient::new().with_existing_release(existing);
@@ -253,6 +260,10 @@ fn reuses_existing_draft_release_and_skips_existing_checksums() {
     let existing = ReleaseResponse {
         id: 88,
         tag_name: "v0.2.0".to_string(),
+        name: Some("v0.2.0".to_string()),
+        body: Some(RENDERED_NOTES.to_string()),
+        draft: true,
+        prerelease: false,
         html_url: "https://github.com/cutver/plugins/releases/tag/v0.2.0".to_string(),
         upload_url:
             "https://uploads.github.com/repos/cutver/plugins/releases/88/assets{?name,label}"
@@ -261,10 +272,18 @@ fn reuses_existing_draft_release_and_skips_existing_checksums() {
             ReleaseAssetInfo {
                 id: 1,
                 name: "a.tar.gz".to_string(),
+                browser_download_url: Some(
+                    "https://github.com/cutver/plugins/releases/download/v0.2.0/a.tar.gz"
+                        .to_string(),
+                ),
             },
             ReleaseAssetInfo {
                 id: 2,
                 name: "checksums.txt".to_string(),
+                browser_download_url: Some(
+                    "https://github.com/cutver/plugins/releases/download/v0.2.0/checksums.txt"
+                        .to_string(),
+                ),
             },
         ],
     };

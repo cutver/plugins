@@ -57,9 +57,21 @@ pub enum PluginError {
         message: String,
     },
 
+    /// No existing GitHub release was found for the requested tag.
+    #[error("release for tag `{tag}` not found in `{repo}`")]
+    ReleaseNotFound { tag: String, repo: String },
+
     /// An asset could not be read.
     #[error("failed to read asset at `{path}`: {reason}")]
     AssetRead { path: String, reason: String },
+
+    /// An asset file's SHA-256 digest did not match the expected checksum.
+    #[error("asset checksum mismatch for `{path}`: expected `{expected}`, got `{actual}`")]
+    AssetChecksumMismatch {
+        path: String,
+        expected: String,
+        actual: String,
+    },
 
     /// An asset glob matched zero files.
     #[error("asset pattern `{pattern}` matched no files")]

@@ -1,21 +1,23 @@
 //! Cutver plugin that publishes releases and assets to GitHub.
 //!
 //! Implements `lifecycle.v1` for `on_pre_bump` (fail-safe preflight verification)
-//! and `on_post_release` (release creation and asset upload engine).
+//! and `on_post_release` (release creation and asset upload engine), plus
+//! `forge.v1` for `upsert_release`, `sync_notes`, and `upload_asset`.
 
 pub mod assets;
 pub mod checksum;
 pub mod client;
 pub mod config;
 pub mod error;
+pub mod forge;
 pub mod http_contract;
 pub mod post_release;
 pub mod pre_bump;
 pub mod types;
 
 use cutver_pdk::{
-    Capability, PROTOCOL_VERSION, PluginInvocation, PluginOperation, PostReleasePayload,
-    PreBumpPayload,
+    Capability, ForgeSyncNotesRequest, ForgeUploadAssetRequest, ForgeUpsertReleaseRequest,
+    PROTOCOL_VERSION, PluginInvocation, PluginOperation, PostReleasePayload, PreBumpPayload,
 };
 use error::PluginError;
 use std::path::Path;
@@ -71,42 +73,58 @@ where
         });
     }
 
-    if invocation.capability != Capability::LifecycleV1 {
-        return Err(PluginError::UnsupportedCapability {
-            capability: invocation.capability.as_str().to_string(),
-        });
-    }
-
-    match invocation.operation {
-        PluginOperation::OnPreBump => {
-            let payload: PreBumpPayload =
-                serde_json::from_value(invocation.payload).map_err(|source| {
-                    PluginError::Payload {
-                        operation: "on_pre_bump".to_string(),
-                        source,
-                    }
-                })?;
-
+    match (invocation.capability, invocation.operation) {
+        (Capability::LifecycleV1, PluginOperation::OnPreBump) => {
+            let payload: PreBumpPayload = decode_payload(invocation.payload, "on_pre_bump")?;
             let cfg = config::load_config(&payload.root_dir, &env_lookup, &read_file)?;
             let response = pre_bump::handle_pre_bump(&payload, &cfg, token, client)?;
             encode_protocol_response(&response)
         }
-        PluginOperation::OnPostRelease => {
+        (Capability::LifecycleV1, PluginOperation::OnPostRelease) => {
             let payload: PostReleasePayload =
-                serde_json::from_value(invocation.payload).map_err(|source| {
-                    PluginError::Payload {
-                        operation: "on_post_release".to_string(),
-                        source,
-                    }
-                })?;
-
+                decode_payload(invocation.payload, "on_post_release")?;
             let cfg = config::load_config(&payload.root_dir, &env_lookup, &read_file)?;
             handle_post_release_and_format(&payload, &cfg, token, client, read_file, list_dir)
         }
-        other => Err(PluginError::UnsupportedOperation {
-            operation: other.as_str().to_string(),
+        (Capability::ForgeV1, PluginOperation::UpsertRelease) => {
+            let payload: ForgeUpsertReleaseRequest =
+                decode_payload(invocation.payload, "upsert_release")?;
+            let cfg = config::load_config(&payload.root_dir, &env_lookup, &read_file)?;
+            let response = forge::handle_upsert_release(&payload, &cfg, token, client)?;
+            encode_protocol_response(&response)
+        }
+        (Capability::ForgeV1, PluginOperation::SyncNotes) => {
+            let payload: ForgeSyncNotesRequest = decode_payload(invocation.payload, "sync_notes")?;
+            let cfg = config::load_config(&payload.root_dir, &env_lookup, &read_file)?;
+            let response = forge::handle_sync_notes(&payload, &cfg, token, client)?;
+            encode_protocol_response(&response)
+        }
+        (Capability::ForgeV1, PluginOperation::UploadAsset) => {
+            let payload: ForgeUploadAssetRequest =
+                decode_payload(invocation.payload, "upload_asset")?;
+            let cfg = config::load_config(&payload.root_dir, &env_lookup, &read_file)?;
+            let response = forge::handle_upload_asset(&payload, &cfg, token, client, read_file)?;
+            encode_protocol_response(&response)
+        }
+        (Capability::LifecycleV1 | Capability::ForgeV1, other) => {
+            Err(PluginError::UnsupportedOperation {
+                operation: other.as_str().to_string(),
+            })
+        }
+        (other, _) => Err(PluginError::UnsupportedCapability {
+            capability: other.as_str().to_string(),
         }),
     }
+}
+
+fn decode_payload<T: serde::de::DeserializeOwned>(
+    payload: serde_json::Value,
+    operation: &str,
+) -> Result<T, PluginError> {
+    serde_json::from_value(payload).map_err(|source| PluginError::Payload {
+        operation: operation.to_string(),
+        source,
+    })
 }
 
 fn handle_post_release_and_format<C, R, L>(
@@ -332,5 +350,162 @@ mod tests {
         let resp: types::ReleaseResponse = serde_json::from_value(raw).unwrap();
         assert_eq!(resp.tag_name, "v0.2.0");
         assert_eq!(mock.created_releases.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn dispatches_forge_upsert_release_dry_run_envelope() {
+        let envelope = r#"{"protocol":"1","capability":"forge.v1","operation":"upsert_release","payload":{"commit_sha":"4f2c1ab8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4","dry_run":true,"prerelease":false,"root_dir":"/workspace","tag_name":"v1.3.0","version":"1.3.0"}}"#;
+
+        let mock = MockGitHubClient::new();
+        let envs = [("GITHUB_REPOSITORY", "cutver/plugins")];
+        let env_lookup = |key: &str| {
+            envs.iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.to_string())
+        };
+
+        let response_json = invoke_with(envelope, Some("token_123"), &mock, env_lookup, |_| {
+            Err(std::io::Error::new(std::io::ErrorKind::NotFound, "err"))
+        })
+        .unwrap();
+
+        let raw: serde_json::Value = serde_json::from_str(&response_json).unwrap();
+        assert_eq!(raw["protocol"], "1");
+        let resp: cutver_pdk::ForgeUpsertReleaseResponse = serde_json::from_value(raw).unwrap();
+        assert!(resp.created);
+        assert!(resp.changed);
+        assert!(resp.dry_run);
+        assert_eq!(mock.created_releases.lock().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn dispatches_forge_sync_notes_envelope() {
+        let envelope = r###"{"protocol":"1","capability":"forge.v1","operation":"sync_notes","payload":{"commit_sha":"4f2c1ab8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4","dry_run":false,"notes":"## 1.3.0\n\n- Added forge sync.","root_dir":"/workspace","tag_name":"v1.3.0","version":"1.3.0"}}"###;
+
+        let mock = MockGitHubClient::new().with_existing_release(types::ReleaseResponse {
+            id: 42,
+            tag_name: "v1.3.0".to_string(),
+            name: Some("v1.3.0".to_string()),
+            body: Some("## 1.3.0\n\n- Old notes.".to_string()),
+            draft: false,
+            prerelease: false,
+            html_url: "https://github.com/cutver/plugins/releases/tag/v1.3.0".to_string(),
+            upload_url:
+                "https://uploads.github.com/repos/cutver/plugins/releases/42/assets{?name,label}"
+                    .to_string(),
+            assets: Vec::new(),
+        });
+        let envs = [("GITHUB_REPOSITORY", "cutver/plugins")];
+        let env_lookup = |key: &str| {
+            envs.iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.to_string())
+        };
+
+        let response_json = invoke_with(envelope, Some("token_123"), &mock, env_lookup, |_| {
+            Err(std::io::Error::new(std::io::ErrorKind::NotFound, "err"))
+        })
+        .unwrap();
+
+        let raw: serde_json::Value = serde_json::from_str(&response_json).unwrap();
+        assert_eq!(raw["protocol"], "1");
+        let resp: cutver_pdk::ForgeSyncNotesResponse = serde_json::from_value(raw).unwrap();
+        assert_eq!(resp.release_id.as_deref(), Some("42"));
+        assert!(resp.changed);
+        assert!(!resp.dry_run);
+        assert_eq!(mock.updated_releases.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn dispatches_forge_upload_asset_envelope() {
+        let payload_bytes = b"golden archive bytes";
+        let expected_sha = checksum::sha256_digest(payload_bytes);
+        let envelope = format!(
+            r#"{{"protocol":"1","capability":"forge.v1","operation":"upload_asset","payload":{{"dry_run":false,"mode":"replace","name":"app.tar.gz","path":"dist/app.tar.gz","root_dir":"/workspace","sha256":"{expected_sha}","tag_name":"v1.3.0"}}}}"#
+        );
+
+        let mock = MockGitHubClient::new().with_existing_release(types::ReleaseResponse {
+            id: 42,
+            tag_name: "v1.3.0".to_string(),
+            name: Some("v1.3.0".to_string()),
+            body: Some("## 1.3.0".to_string()),
+            draft: false,
+            prerelease: false,
+            html_url: "https://github.com/cutver/plugins/releases/tag/v1.3.0".to_string(),
+            upload_url:
+                "https://uploads.github.com/repos/cutver/plugins/releases/42/assets{?name,label}"
+                    .to_string(),
+            assets: Vec::new(),
+        });
+        let envs = [("GITHUB_REPOSITORY", "cutver/plugins")];
+        let env_lookup = |key: &str| {
+            envs.iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.to_string())
+        };
+        let read_file = |path: &Path| {
+            if path.to_string_lossy().ends_with("app.tar.gz") {
+                Ok(payload_bytes.to_vec())
+            } else {
+                Err(std::io::Error::new(std::io::ErrorKind::NotFound, "missing"))
+            }
+        };
+
+        let response_json =
+            invoke_with(&envelope, Some("token_123"), &mock, env_lookup, read_file).unwrap();
+
+        let raw: serde_json::Value = serde_json::from_str(&response_json).unwrap();
+        assert_eq!(raw["protocol"], "1");
+        let resp: cutver_pdk::ForgeUploadAssetResponse = serde_json::from_value(raw).unwrap();
+        assert!(resp.uploaded);
+        assert!(!resp.skipped);
+        assert!(!resp.dry_run);
+        assert_eq!(mock.uploaded_assets.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn dispatches_forge_upload_asset_golden_envelope_and_checks_sha256() {
+        let envelope = r#"{"protocol":"1","capability":"forge.v1","operation":"upload_asset","payload":{"dry_run":false,"mode":"replace","name":"app.tar.gz","path":"dist/app.tar.gz","root_dir":"/workspace","sha256":"a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2","tag_name":"v1.3.0"}}"#;
+
+        let mock = MockGitHubClient::new();
+        let envs = [("GITHUB_REPOSITORY", "cutver/plugins")];
+        let env_lookup = |key: &str| {
+            envs.iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.to_string())
+        };
+        let read_file = |path: &Path| {
+            if path.to_string_lossy().ends_with("app.tar.gz") {
+                Ok(b"different bytes".to_vec())
+            } else {
+                Err(std::io::Error::new(std::io::ErrorKind::NotFound, "missing"))
+            }
+        };
+
+        let err =
+            invoke_with(envelope, Some("token_123"), &mock, env_lookup, read_file).unwrap_err();
+        assert!(matches!(err, PluginError::AssetChecksumMismatch { .. }));
+    }
+
+    #[test]
+    fn rejects_unsupported_forge_operation() {
+        let envelope = r#"{
+            "protocol": "1",
+            "capability": "forge.v1",
+            "operation": "read",
+            "payload": {}
+        }"#;
+
+        let mock = MockGitHubClient::new();
+        let err = invoke_with(
+            envelope,
+            Some("token"),
+            &mock,
+            |_| None,
+            |_| Err(std::io::Error::new(std::io::ErrorKind::NotFound, "err")),
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, PluginError::UnsupportedOperation { .. }));
     }
 }
