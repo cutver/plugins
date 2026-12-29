@@ -8,6 +8,8 @@ Built on the sandboxed `wasm32-wasip1` runtime via Extism and `cutver-pdk` `0.3.
 
 - **`lifecycle.v1`**
   - `on_pre_bump`: verifies authentication token, API base URL, repository access (`GET /repos/{owner}/{repo}`), and remote tag uniqueness (`GET /repos/{owner}/{repo}/tags/{tag}`) before bumping.
+  - `on_pre_publish`: resume-safe token, API base URL, and repository access check for two-phase `bump --defer-publish` -> `publish`; skips remote tag collision checks so `--resume` works after the tag is already pushed.
+  - `on_pre_promote`: validates token, API base URL, repository access, and remote tag uniqueness before writing promotion changes.
   - `on_post_release`: requires host-rendered release notes, creates or idempotently reuses releases (including HTTP `409`/`422` fallback and draft lookup), expands asset globs deterministically, computes SHA-256 checksums, and attaches `checksums.txt`. Supports `dry_run`.
 - **`forge.v1`**
   - `upsert_release`: creates or updates a release for `tag_name` idempotently (with `dry_run` and HTTP `409`/`422` fallback).
@@ -28,7 +30,7 @@ runtime = "wasm"
 source = "https://github.com/cutver/plugins/releases/download/gitea-publish-v0.1.0/gitea-publish.wasm"
 hash = "sha256:<sha256_digest>"
 capabilities = ["lifecycle.v1", "forge.v1"]
-events = ["on_pre_bump", "on_post_release"]
+events = ["on_pre_bump", "on_pre_publish", "on_pre_promote", "on_post_release"]
 
 [plugins.gitea-publish.permissions]
 network = ["codeberg.org"] # or your Gitea / Forgejo host

@@ -7,6 +7,8 @@ Built on the sandboxed `wasm32-wasip1` runtime via Extism and `cutver-pdk` `0.3.
 
 - **`lifecycle.v1`**
   - `on_pre_bump`: verifies token presence, project reachability (`GET /projects/:id`), and remote tag uniqueness (`GET /projects/:id/repository/tags/:tag_name`).
+  - `on_pre_publish`: resume-safe token and project access check for two-phase `bump --defer-publish` -> `publish`; skips remote tag collision checks so `--resume` works after the tag is already pushed.
+  - `on_pre_promote`: validates token, project access, and remote tag uniqueness before writing promotion changes.
   - `on_post_release`: creates the release from `PostReleasePayload.notes` (failing closed if missing), resumes existing releases on HTTP `409`, resolves asset globs deterministically, uploads missing files to the Generic Package Registry, attaches release asset links (`link_type: "package"`), and attaches `checksums.txt` when enabled.
 - **`forge.v1`**
   - `upsert_release`: idempotently creates or updates a GitLab release (comparing `name` and LF-normalized `description` when `notes` is supplied; GitLab releases have no `draft` or `prerelease` API flag).
@@ -38,7 +40,7 @@ runtime = "wasm"
 source = "https://github.com/cutver/plugins/releases/download/gitlab-publish-v0.1.0/gitlab-publish.wasm"
 hash = "sha256:<sha256_digest>"
 capabilities = ["lifecycle.v1", "forge.v1"]
-events = ["on_pre_bump", "on_post_release"]
+events = ["on_pre_bump", "on_pre_publish", "on_pre_promote", "on_post_release"]
 
 [plugins.gitlab-publish.permissions]
 network = ["gitlab.com"]

@@ -1,8 +1,7 @@
 //! Cutver plugin that publishes releases and assets to GitHub.
 //!
-//! Implements `lifecycle.v1` for `on_pre_bump` (fail-safe preflight verification)
-//! and `on_post_release` (release creation and asset upload engine), plus
-//! `forge.v1` for `upsert_release`, `sync_notes`, and `upload_asset`.
+//! Implements `lifecycle.v1` for `on_pre_bump`, `on_pre_publish`, `on_pre_promote`,
+//! and `on_post_release`, plus `forge.v1` for `upsert_release`, `sync_notes`, and `upload_asset`.
 
 pub mod assets;
 pub mod checksum;
@@ -18,6 +17,7 @@ pub mod types;
 use cutver_pdk::{
     Capability, ForgeSyncNotesRequest, ForgeUploadAssetRequest, ForgeUpsertReleaseRequest,
     PROTOCOL_VERSION, PluginInvocation, PluginOperation, PostReleasePayload, PreBumpPayload,
+    PrePromotePayload, PrePublishPayload,
 };
 use error::PluginError;
 use std::path::Path;
@@ -78,6 +78,18 @@ where
             let payload: PreBumpPayload = decode_payload(invocation.payload, "on_pre_bump")?;
             let cfg = config::load_config(&payload.root_dir, &env_lookup, &read_file)?;
             let response = pre_bump::handle_pre_bump(&payload, &cfg, token, client)?;
+            encode_protocol_response(&response)
+        }
+        (Capability::LifecycleV1, PluginOperation::OnPrePublish) => {
+            let payload: PrePublishPayload = decode_payload(invocation.payload, "on_pre_publish")?;
+            let cfg = config::load_config(&payload.root_dir, &env_lookup, &read_file)?;
+            let response = pre_bump::handle_pre_publish(&payload, &cfg, token, client)?;
+            encode_protocol_response(&response)
+        }
+        (Capability::LifecycleV1, PluginOperation::OnPrePromote) => {
+            let payload: PrePromotePayload = decode_payload(invocation.payload, "on_pre_promote")?;
+            let cfg = config::load_config(&payload.root_dir, &env_lookup, &read_file)?;
+            let response = pre_bump::handle_pre_promote(&payload, &cfg, token, client)?;
             encode_protocol_response(&response)
         }
         (Capability::LifecycleV1, PluginOperation::OnPostRelease) => {
@@ -507,5 +519,66 @@ mod tests {
         .unwrap_err();
 
         assert!(matches!(err, PluginError::UnsupportedOperation { .. }));
+    }
+
+    #[test]
+    fn dispatches_golden_pre_publish_and_pre_promote_envelopes() {
+        let envs = [("GITHUB_REPOSITORY", "cutver/plugins")];
+        let env_lookup = |key: &str| {
+            envs.iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.to_string())
+        };
+        let not_found =
+            |_: &Path| Err(std::io::Error::new(std::io::ErrorKind::NotFound, "missing"));
+
+        let pre_publish_envelope = r#"{"protocol":"1","capability":"lifecycle.v1","operation":"on_pre_publish","payload":{"commit_sha":"4f2c1ab8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4","dry_run":false,"root_dir":"/workspace","tag_name":"v1.3.0","version":"1.3.0"}}"#;
+        let existing_tag_mock = MockGitHubClient::new().with_tag("v1.3.0");
+        let raw = invoke_with(
+            pre_publish_envelope,
+            Some("token_123"),
+            &existing_tag_mock,
+            env_lookup,
+            not_found,
+        )
+        .unwrap();
+        let val: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(val["protocol"], "1");
+        let resp: cutver_pdk::PreBumpResponse = serde_json::from_value(val).unwrap();
+        assert!(resp.allow);
+
+        let pre_promote_envelope = r#"{"protocol":"1","capability":"lifecycle.v1","operation":"on_pre_promote","payload":{"channel":"stable","current_version":"1.3.0-rc.1","dry_run":false,"next_version":"1.3.0","root_dir":"/workspace","tag_name":"v1.3.0"}}"#;
+        let clean_mock = MockGitHubClient::new();
+        let ok_raw = invoke_with(
+            pre_promote_envelope,
+            Some("token_123"),
+            &clean_mock,
+            env_lookup,
+            not_found,
+        )
+        .unwrap();
+        let ok_val: serde_json::Value = serde_json::from_str(&ok_raw).unwrap();
+        assert_eq!(ok_val["protocol"], "1");
+        assert!(
+            serde_json::from_value::<cutver_pdk::PreBumpResponse>(ok_val)
+                .unwrap()
+                .allow
+        );
+
+        let blocked_raw = invoke_with(
+            pre_promote_envelope,
+            Some("token_123"),
+            &existing_tag_mock,
+            env_lookup,
+            not_found,
+        )
+        .unwrap();
+        let blocked_val: serde_json::Value = serde_json::from_str(&blocked_raw).unwrap();
+        assert_eq!(blocked_val["protocol"], "1");
+        assert!(
+            !serde_json::from_value::<cutver_pdk::PreBumpResponse>(blocked_val)
+                .unwrap()
+                .allow
+        );
     }
 }

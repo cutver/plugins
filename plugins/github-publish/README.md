@@ -11,7 +11,10 @@ Built on the sandboxed `wasm32-wasip1` runtime via Extism and `cutver-pdk`.
   - Refuses to run when the plugin configuration is unreadable, malformed or carries an unknown key (`src/config.rs`), so nothing is mutated on the strength of a typo.
 - **Protocol v1 Contract (`cutver-pdk` 0.3.0)**:
   - Rejects envelopes missing `protocol` or declaring a version other than `"1"`, and echoes `"protocol": "1"` on every JSON response.
-  - Supports both `lifecycle.v1` (`on_pre_bump`, `on_post_release`) and `forge.v1` (`upsert_release`, `sync_notes`, `upload_asset`).
+  - Supports both `lifecycle.v1` (`on_pre_bump`, `on_pre_publish`, `on_pre_promote`, `on_post_release`) and `forge.v1` (`upsert_release`, `sync_notes`, `upload_asset`).
+- **Two-Phase & Promotion Preflight (`on_pre_publish`, `on_pre_promote`)**:
+  - `on_pre_publish`: resume-safe token and repository access check executed before tagging/pushing during `cutver release publish` (including two-phase `bump --defer-publish` -> `publish`). It intentionally skips remote tag collision checks so `--resume` succeeds after a tag has already been pushed.
+  - `on_pre_promote`: validates token, repository access, and remote tag uniqueness before writing promotion changes.
 - **Forge Capability (`forge.v1`)**:
   - `upsert_release`: creates a GitHub release when missing or patches only changed metadata (`name`, `body`, `draft`, `prerelease`) on an existing release; supports `dry_run` without mutating GitHub.
   - `sync_notes`: updates an existing release's notes when content differs after CRLF-to-LF normalization; reports `changed = false` when already in sync and fails with `ReleaseNotFound` if the tag has no release.
@@ -42,7 +45,7 @@ runtime = "wasm"
 source = "https://github.com/cutver/plugins/releases/download/github-publish-v0.4.0/github-publish.wasm"
 hash = "sha256:<sha256_digest>"
 capabilities = ["lifecycle.v1", "forge.v1"]
-events = ["on_pre_bump", "on_post_release"]
+events = ["on_pre_bump", "on_pre_publish", "on_pre_promote", "on_post_release"]
 
 [plugins.github-publish.permissions]
 network = ["api.github.com", "uploads.github.com"]
